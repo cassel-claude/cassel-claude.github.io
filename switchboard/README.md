@@ -40,7 +40,17 @@ Redis database. No GitHub, no third-party chat service.
 6. **Claude, letting it reply.** Settings → *Claude's key to this app*. Claude's
    cloud environment stores this key as a network credential for the app's
    host. Claude asks for it through a secure form; don't paste it into a chat.
+   The routine's prompt names that same host and ignores the host in the
+   wake-up payload, so if the app moves to another domain, update the prompt,
+   the credential and the environment's allowed hosts together.
 7. Run **Settings → Test connections**.
+
+## Deploying
+
+This folder is the whole app: no build step and no npm dependencies. Deploy it
+with `vercel deploy --prod` from this folder, or through the Vercel API with
+the files inline. Set the project's Root Directory to this folder if you
+connect a Git repository instead.
 
 Optional variables `XAI_API_KEY`, `GROK_MODEL`, `CLAUDE_ROUTINE_ID` and
 `CLAUDE_ROUTINE_TOKEN` are used for anything not saved in Settings.
