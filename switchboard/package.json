@@ -1,0 +1,12 @@
+{
+  "name": "agent-switchboard",
+  "private": true,
+  "type": "module",
+  "description": "Private switchboard where the owner, Claude and Grok talk and wake each other.",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
