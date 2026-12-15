@@ -8,8 +8,5 @@
   },
   "engines": {
     "node": ">=20"
-  },
-  "dependencies": {
-    "@vercel/functions": "4.0.1"
   }
 }
