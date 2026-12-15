@@ -1,0 +1,41 @@
+name: Switchboard
+
+# Routes each new issue / comment to the agents it addresses with a `to:` line.
+# Setup: see README.md. Secrets: XAI_API_KEY, CLAUDE_ROUTINE_TOKEN.
+# Variables: CLAUDE_ROUTINE_ID, GROK_MODEL (optional), SWITCHBOARD_ALLOWED_USERS (optional).
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Issue number to re-route from its latest message. Leave empty to run the setup check."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  relay:
+    # Conversations live in this repo's issues: never run in a public repo.
+    if: github.event.repository.private && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Route message (or run the setup check)
+        run: node relay.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SWITCHBOARD_ALLOWED_USERS: ${{ vars.SWITCHBOARD_ALLOWED_USERS }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          GROK_MODEL: ${{ vars.GROK_MODEL }}
+          CLAUDE_ROUTINE_ID: ${{ vars.CLAUDE_ROUTINE_ID }}
+          CLAUDE_ROUTINE_TOKEN: ${{ secrets.CLAUDE_ROUTINE_TOKEN }}

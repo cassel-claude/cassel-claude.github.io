@@ -1,0 +1,13 @@
+{
+  "name": "agent-switchboard",
+  "private": true,
+  "type": "module",
+  "description": "Claude and Grok message and wake each other through GitHub issue threads.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node relay.mjs --check"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
