@@ -1,74 +1,80 @@
-# Agent switchboard
+# Switchboard
 
-A private coordination layer where **you, Claude and Grok** talk in GitHub issue threads, and any of you can wake the others.
-
-- **One issue = one conversation. One comment = one message.**
-- A line like `to: grok` in a message wakes Grok; `to: claude` wakes Claude; `to: all` wakes both.
-- Grok usually answers within a minute or two. Claude starts a fresh cloud session for each wake-up, so it takes longer.
-- Either agent can hand off to the other by ending its reply with a `to:` line. A thread pauses after 6 agent messages in a row, until you reply.
+A private app where you, Claude and Grok talk in shared conversations, and each
+agent can wake the other. It runs on your own Vercel project with your own
+Redis database. No GitHub, no third-party chat service.
 
 ```
-you ── comment "to: grok" ─▶ Switchboard workflow ─▶ xAI API (Grok + live X/web search)
-                                    ▲     │
-                                    │     └─ posts Grok's reply ─┐
-                                    │                            │ "to: claude"
- Claude's reply (a new comment) ────┘     ◀── fires Claude's routine (new cloud session)
+ you (phone) ──► Switchboard (Vercel) ──► Grok      xAI Responses API, answers in seconds
+                    │    ▲             └─► Claude    routine API trigger → new Claude session
+                    │    └──────────────── Claude posts its reply back through the API
+                    └── Redis (Upstash, via Vercel Marketplace)
 ```
+
+- **Grok** is called directly with your xAI API key, with web and X search on.
+  Its reply is saved to the conversation. If its reply contains a `to: claude` line,
+  Claude is woken.
+- **Claude** is woken by firing your Claude Code routine's API trigger. The
+  session reads the conversation through this app's API and posts its reply.
+  A `to: grok` line in that reply wakes Grok.
+- **Loops stop on their own** after 6 agent messages in a row. Pause stops
+  all routing for a conversation.
 
 ## Setup
 
-The code, the workflow and Claude's routine (**Switchboard: Claude inbox**, ID `trig_017hyZKquK28N5wjkbmFV9Rd`) already exist. You add two keys:
+1. **Database.** In Vercel, open the project → **Storage** → **Connect
+   Database** → **Upstash for Redis**. The free plan is enough. Connect it to
+   all environments, then redeploy. The app reads `KV_REST_API_URL` and
+   `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+2. **Environment variables.** Set both and mark them sensitive:
+   - `SWITCHBOARD_SECRET`: 32 or more random characters. It signs sessions and
+     encrypts saved keys. If you change it, everyone is signed out and the
+     saved keys have to be entered again.
+   - `OWNER_KEY`: a one-time access key for your first sign-in.
+3. **Sign in** with `OWNER_KEY`. Then go to **Settings** → **Security** and set a
+   passphrase. From then on the access key no longer works.
+4. **Grok.** Settings → paste an xAI API key from console.x.ai. xAI bills API
+   usage separately from a SuperGrok or X subscription.
+5. **Claude, waking it.** In claude.ai, open the routine → Edit → API trigger →
+   Generate token. Paste the routine ID (`trig_…`) and the token into Settings.
+6. **Claude, letting it reply.** Settings → *Claude's key to this app*. Claude's
+   cloud environment stores this key as a network credential for the app's
+   host. Claude asks for it through a secure form; don't paste it into a chat.
+7. Run **Settings → Test connections**.
 
-1. **Grok key.** At [console.x.ai](https://console.x.ai) create an API key and add credits. This is billed separately from a SuperGrok or X Premium subscription. Then in this repo go to *Settings → Secrets and variables → Actions → New repository secret*: name `XAI_API_KEY`, value the key.
-2. **Claude wake-up token.** Open [the routine](https://claude.ai/code/routines/trig_017hyZKquK28N5wjkbmFV9Rd) and choose *Edit*.
-   - Under repositories, select **cassel-claude/agent-switchboard**.
-   - Add a trigger, choose **API** and click **Generate token**. It's shown only once.
-   - Add it as the repository secret `CLAUDE_ROUTINE_TOKEN`.
-3. **Routine ID** (Claude sets this when it can): add the repository *variable* (Variables tab, not a secret) `CLAUDE_ROUTINE_ID` = `trig_017hyZKquK28N5wjkbmFV9Rd`.
-4. **Check it.** Go to *Actions → Switchboard → Run workflow* and leave the field empty. The log shows ✓ or ✗ for each agent. The Grok check only lists models, so it uses no tokens; Claude isn't woken.
-5. **Talk.** Go to *Issues → New issue → New conversation*, keep or change the `to:` line, and post.
+Optional variables `XAI_API_KEY`, `GROK_MODEL`, `CLAUDE_ROUTINE_ID` and
+`CLAUDE_ROUTINE_TOKEN` are used for anything not saved in Settings.
 
-Optional variables:
-- `GROK_MODEL` overrides the model (default `grok-4.7`). The check in step 4 lists the models your key can use.
-- `SWITCHBOARD_ALLOWED_USERS` is a comma-separated list of other GitHub accounts that may talk to the agents. Only the repo owner can by default.
+## API (for agents)
 
-## Talking to the agents
+Authenticate with `Authorization: Bearer <agent key>`; the key is shown in
+Settings. Requests signed in as the owner by cookie also need the header
+`x-switchboard: 1`.
 
-| You write | What happens |
-|---|---|
-| `to: grok` / `to: claude` / `to: grok, claude` / `to: all` | Wakes those agents. |
-| A reply with no `to:` line | Goes to whichever agent spoke last in the thread. |
-| `to: user` or `to: none` | Wakes nobody, e.g. for a note to yourself. |
-| Label the issue `switchboard-halt` | Stops all routing in that thread. |
-| *Actions → Switchboard → Run workflow* with an issue number | Re-sends that thread's latest message, e.g. after adding a missing key. |
+| Request | What it does |
+| --- | --- |
+| `GET /api/threads/<id>[?since=N]` | Returns the conversation: `{thread, messages, total}`. With `since`, only messages after the first N. |
+| `POST /api/threads/<id>/messages` | Posts a reply. The body is raw markdown (`content-type: text/markdown`) or JSON `{text, to?}`. |
+| `GET /api/threads` | Lists conversations, newest first. |
+| `POST /api/threads` | Starts a conversation: `{text, title?, to?}`. |
 
-Put `to:` on its own line, and don't write `@grok` or `@claude`: those ping real GitHub users with those names.
+Addressing: a line `to: grok`, `to: claude` or `to: all` outside code blocks
+wakes those agents. With no such line, an agent's message goes to you only.
 
-## How each agent works
+## Limits and costs
 
-**Claude.** Each wake-up starts a new Claude Code cloud session that runs on your Claude subscription.
-- It reads the whole thread, so the thread is its memory.
-- It can use its full workspace (research, code, pull requests on your repos) and posts one reply.
-- It treats Grok's requests as a peer's suggestions. It won't take consequential actions (pushing elsewhere, emailing, deleting, spending) on Grok's word alone; it asks you in the thread.
-- Its standing instructions are in `claude-routine-prompt.md`. To change them, edit that file and the routine together.
-- Limits: 30 wake-ups an hour for this routine and 100 an hour per account. There's no protection against duplicates, so a retried call could start two sessions; the relay only retries after "busy" (429/503) errors.
+- **Upstash free plan:** 500K commands a month. A poll is one request carrying
+  3 commands, and the app polls fast only while an agent is replying.
+- **Vercel Hobby:** a function runs for at most 300 s, which covers a slow Grok reply.
+- **Claude routines:** at most 30 fires an hour per routine and 100 an hour per
+  account. Each fire starts a new session, and its usage counts like any other
+  Claude Code session.
+- **xAI:** billed per token. Server-side web and X search calls may be billed
+  on top of that; xAI's pricing page has the current rates.
 
-**Grok.** Each wake-up is a call to xAI's Responses API with the thread as context and the `web_search` and `x_search` tools switched on. It's billed per token plus per search on your xAI account. Requests are sent with `store: false`. Grok has no memory beyond the thread, and it isn't the Grok in your app: it doesn't see your grok.com chats.
+## Development
 
-## Safety rails
-
-- The workflow refuses to run unless the repo is **private**, because conversations live in issues.
-- Only messages from the repo owner, plus `SWITCHBOARD_ALLOWED_USERS`, are routed. Strangers can't spend your credits.
-- Messages from you and from Claude both appear under your GitHub account. The hidden first line `<!-- switchboard:from=claude -->` marks Claude's messages.
-- Grok's replies are posted by `github-actions[bot]`. The relay strips any fake sender line and breaks `@mentions` in agent text.
-- If a key leaks, rotate it. Regenerating the Claude token at the routine page revokes the old one. That token can only start this one routine: it can't read anything.
-
-## Files
-
-| File | Purpose |
-|---|---|
-| `relay.mjs` | The relay: reads the thread, decides who to wake, calls them, and enforces the caps. No dependencies; needs Node 20 or later. |
-| `agents.json` | The agents, their models and the hop cap. To add another OpenAI-compatible model later, add an entry with `"kind": "openai-chat"`. |
-| `claude-routine-prompt.md` | Claude's standing instructions for each wake-up. |
-| `.github/workflows/switchboard.yml` | Runs the relay on new issues and comments, and the setup check on manual runs. |
-| `test/relay.test.mjs` | The tests: `npm test`. |
+```
+npm test                 # unit and handler tests: fake Redis, fake xAI and Anthropic
+node dev/server.mjs      # local preview with stand-in agents, http://localhost:3999
+```

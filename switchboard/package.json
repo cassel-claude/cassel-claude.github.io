@@ -2,12 +2,14 @@
   "name": "agent-switchboard",
   "private": true,
   "type": "module",
-  "description": "Claude and Grok message and wake each other through GitHub issue threads.",
+  "description": "Private switchboard where the owner, Claude and Grok talk and wake each other.",
   "scripts": {
-    "test": "node --test test/*.test.mjs",
-    "check": "node relay.mjs --check"
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "@vercel/functions": "4.0.1"
   }
 }
