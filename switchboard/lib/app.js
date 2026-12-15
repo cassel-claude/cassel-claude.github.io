@@ -59,17 +59,31 @@ export function wrap(handler, deps) {
   };
 }
 
+// Sign-in attempts allowed per 15-minute window, from everyone together. Being
+// global means spreading guesses over many IP addresses doesn't help. While
+// locked, devices that are already signed in keep working.
+export const SIGNIN_WINDOW_MS = 15 * 60_000;
+export const SIGNIN_LIMIT = 10;
+
 /* POST /api/login {key}  ·  DELETE /api/login  ·  GET /api/login → {signedIn} */
 export async function login(request, deps) {
-  const { settings, who } = await ctx(request, deps);
+  const { store, settings, who } = await ctx(request, deps);
   if (request.method === "GET") return json(200, { signedIn: who?.role === "owner" });
   if (request.method === "DELETE") return json(200, { ok: true }, { "set-cookie": clearCookie() });
   if (request.method !== "POST") return notAllowed();
+  const now = (deps.now || Date.now)();
+  const window = Math.floor(now / SIGNIN_WINDOW_MS);
+  if ((await store.countSignIn(window, SIGNIN_WINDOW_MS / 1000 + 60)) > SIGNIN_LIMIT) {
+    const minutes = Math.ceil(((window + 1) * SIGNIN_WINDOW_MS - now) / 60_000);
+    return json(429, { error: `Too many wrong attempts. Sign-in is locked for ${minutes} more minute${minutes === 1 ? "" : "s"}.` },
+      { "retry-after": String(minutes * 60) });
+  }
   const { key } = await readBody(request);
   if (!checkLogin(String(key || ""), settings, deps.env)) {
-    await new Promise(r => setTimeout(r, 400)); // slow down guessing
+    await (deps.pause || (ms => new Promise(r => setTimeout(r, ms))))(400); // slow down guessing
     return json(401, { error: settings.ownerHash ? "Wrong passphrase." : "Wrong access key." });
   }
+  await store.uncountSignIn(window);
   return json(200, { ok: true }, { "set-cookie": sessionCookie(settings, deps.env) });
 }
 

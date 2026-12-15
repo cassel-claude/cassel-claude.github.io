@@ -61,6 +61,34 @@ test("everything needs sign-in; the one-time access key signs in", async () => {
   assert.deepEqual((await call(h.login, req("/api/login", { cookie }))).body, { signedIn: true });
 });
 
+test("sign-in locks after 10 attempts in a window; correct sign-ins don't count", async () => {
+  const { h, deps } = setup();
+  deps.pause = async () => {};
+  deps.now = () => 1_800_000_000_000 + 5 * 60_000; // 5 minutes into a window
+  await signIn(h);
+  await signIn(h);
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await call(h.login, req("/api/login", { method: "POST", body: { key: `guess-${i}` } }))).status, 401);
+  }
+  const locked = await call(h.login, req("/api/login", { method: "POST", body: { key: ENV.OWNER_KEY } }));
+  assert.equal(locked.status, 429);
+  assert.match(locked.body.error, /^Too many wrong attempts\. Sign-in is locked for \d+ more minutes?\.$/);
+  assert.equal(locked.body.error, "Too many wrong attempts. Sign-in is locked for 10 more minutes.");
+  assert.equal(locked.res.headers.get("retry-after"), "600");
+  deps.now = () => 1_800_000_000_000 + 15 * 60_000; // next window: unlocked
+  assert.equal((await call(h.login, req("/api/login", { method: "POST", body: { key: ENV.OWNER_KEY } }))).status, 200);
+});
+
+test("a session made before the lock keeps working while sign-in is locked", async () => {
+  const { h, deps } = setup();
+  deps.pause = async () => {};
+  deps.now = () => 1_800_000_000_000;
+  const cookie = await signIn(h);
+  for (let i = 0; i < 11; i++) await call(h.login, req("/api/login", { method: "POST", body: { key: "nope" } }));
+  assert.equal((await call(h.login, req("/api/login", { method: "POST", body: { key: ENV.OWNER_KEY } }))).status, 429);
+  assert.equal((await call(h.threads, req("/api/threads", { cookie }))).status, 200);
+});
+
 test("the session cookie is HttpOnly, Secure, SameSite=Strict", async () => {
   const { h } = setup();
   const r = await h.login.fetch(req("/api/login", { method: "POST", body: { key: ENV.OWNER_KEY } }));

@@ -8,6 +8,7 @@
 //   sb:recent      sorted set: thread id -> last activity (ms), for the thread list
 //   sb:summary     hash: thread id -> {id, title, lastFrom, preview, at}
 //   sb:settings    encrypted settings envelope (see settings.js)
+//   sb:signin:<n>  sign-in attempts in 15-minute window n (expires on its own)
 import { randomBytes } from "node:crypto";
 import { ConfigError } from "./errors.js";
 import { plainText } from "./core.js";
@@ -22,6 +23,7 @@ const K = {
   recent: "sb:recent",
   summary: "sb:summary",
   settings: "sb:settings",
+  signin: n => `sb:signin:${n}`,
 };
 
 // Vercel's Upstash integration names the variables KV_REST_API_*; Upstash's own
@@ -119,6 +121,18 @@ export function redisStore(redis) {
 
     async saveSettingsRaw(envelope) {
       await redis.pipeline([["SET", K.settings, JSON.stringify(envelope)]]);
+    },
+
+    // Counts a sign-in attempt in `window` and returns the count so far. INCR is
+    // atomic, so parallel guesses can't all slip under the limit.
+    async countSignIn(window, ttlSeconds) {
+      const [n] = await redis.pipeline([["INCR", K.signin(window)], ["EXPIRE", K.signin(window), ttlSeconds]]);
+      return Number(n);
+    },
+
+    // A successful sign-in gives its attempt back.
+    async uncountSignIn(window) {
+      await redis.pipeline([["DECR", K.signin(window)]]);
     },
   };
 }

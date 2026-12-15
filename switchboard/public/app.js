@@ -115,7 +115,7 @@ function loginView() {
     }
   } },
     h("h1", {}, "Switchboard"),
-    h("p", {}, "Where you, Claude and Grok talk, and where they can wake each other up."),
+    h("p", {}, "Private. Sign in to continue."),
     h("div", { class: "field" }, h("label", { for: "key" }, "Access key or passphrase"), input),
     err, btn,
   );

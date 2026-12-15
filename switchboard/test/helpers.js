@@ -17,6 +17,12 @@ export function fakeRedis() {
       case "SET": data.set(a[0], a[1]); return "OK";
       case "DEL": return a.filter(k => data.delete(k)).length;
       case "EXISTS": return a.filter(k => data.has(k)).length;
+      case "INCR": case "DECR": {
+        const n = Number(data.get(a[0]) ?? 0) + (cmd.toUpperCase() === "INCR" ? 1 : -1);
+        data.set(a[0], String(n));
+        return n;
+      }
+      case "EXPIRE": return data.has(a[0]) ? 1 : 0;
       case "RPUSH": { const l = get(a[0], Array, () => []); l.push(...a.slice(1)); return l.length; }
       case "LRANGE": {
         const l = data.get(a[0]) || [];
