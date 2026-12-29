@@ -1,0 +1,17 @@
+{
+  "name": "honestwisp",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Written Information Security Plan builder for US tax preparers. Runs entirely in the browser.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "build:demo": "node scripts/build.mjs --demo",
+    "keys": "node scripts/make-keys.mjs",
+    "sample": "node scripts/sample.mjs"
+  },
+  "dependencies": { "docx": "9.5.1" },
+  "devDependencies": { "@fontsource-variable/archivo": "5.2.8", "esbuild": "0.25.9" }
+}
