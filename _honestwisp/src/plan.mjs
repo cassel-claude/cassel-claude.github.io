@@ -113,6 +113,7 @@ export function buildPlan(a) {
   ul(['keep this plan accurate and complete the open items in Appendix A by their dates',
     'approve new systems and vendors before they are used for client information',
     solo ? 'complete security training at least once a year' : 'make sure that everyone with access to client information is trained and has signed Appendix E',
+    'keep up with changes in security threats and how to counter them',
     'lead the response to any security incident',
     small ? `review the whole plan by ${longDate(review)} and at least once a year after that`
       : `review the whole plan by ${longDate(review)} and report in writing at least once a year to ${a.qiType === 'owner' ? 'the firm\'s governing body or, if there is none, keep the report on file as the senior officer responsible' : 'the firm\'s governing body or the senior officer responsible for the program'}`]);
@@ -146,7 +147,7 @@ export function buildPlan(a) {
   p('The assessment is repeated at least once a year, and whenever the firm changes how it works, adds a system that holds client information, or has a security incident.');
 
   h1('5. Safeguards');
-  p('Each entry shows its status on the effective date and the part of the Rule it supports.');
+  p('Each entry shows its status on the effective date and the part of the Rule it supports. If multi-factor authentication or encryption cannot be used somewhere, the Qualified Individual must first review an equally effective alternative, approve it in writing and record it in Appendix F.');
   for (const [key, title] of Object.entries(GROUPS)) {
     if (key === 'program') continue;
     const group = items.filter(i => i.group === key);
@@ -165,9 +166,11 @@ export function buildPlan(a) {
   p('Afterwards the firm will record what happened and what was done, fix the weakness that allowed it, and revise this plan.');
   h2('Reporting to the FTC');
   p('If unencrypted information about 500 or more consumers is acquired without authorization, the firm must notify the Federal Trade Commission as soon as possible and no later than 30 days after discovery, using the form on the FTC\'s website (16 CFR 314.4(j)). Encrypted information counts as unencrypted if the encryption key was also accessed. This duty applies to firms of every size.');
+  p('If someone had unauthorized access to unencrypted information, the Rule presumes that they acquired it. The firm may treat it otherwise only if it has reliable evidence that the information was not, and could not reasonably have been, acquired. Discovery is the first day that anyone working for the firm knows of the event (16 CFR 314.2(m) and 314.4(j)(2)).');
 
   h1('8. Keeping the plan current');
   p(`The Qualified Individual reviews this plan by ${longDate(review)}, then at least yearly, and also after an incident, a failed test, or a material change in staff, systems, vendors or services. Each review is recorded in Appendix F.`);
+  if (!small) p('The annual written report covers the overall status of this program and compliance with the Rule, along with risk assessment, risk decisions, vendors, test results, security events and the response to them, and recommended changes.');
   h2('Adoption');
   p(`${firm} adopts this plan effective ${longDate(a.effective)}.`);
   b.push({ t: 'sign', rows: a.qiType === 'vendor' ? [clean(a.seniorName), qi] : a.qiType === 'employee' ? ['Owner or senior officer', qi] : [qi] });
@@ -204,8 +207,8 @@ export function buildPlan(a) {
   ol(['Work out whose information was involved, what kind it was, and whether it was encrypted.',
     'File a police report. Contact the local FBI office, or the Secret Service if directed.',
     `Report to the tax agency of each state where you file, using the Federation of Tax Administrators' "Report a Data Breach" page.`,
-    `Check breach notice law in ${clean(a.state) || 'your state'} and in every state where affected clients live. Most states require notice to those affected, and many also require notice to the attorney general. Deadlines differ, so ask an attorney.`,
-    'If 500 or more consumers\' unencrypted information was involved, notify the FTC within 30 days of discovery.',
+    `Check breach notice law in ${clean(a.state) || 'your state'} and in every state where affected clients live. Most states require notice to the attorney general, and clients usually must be told too. Deadlines differ, so ask an attorney.`,
+    'If 500 or more consumers\' unencrypted information was involved, notify the FTC within 30 days of discovery. Unauthorized access counts unless you have reliable evidence that nothing was taken.',
     'Tell affected clients what happened, what was involved and what to do. Point them to the IRS Identity Protection PIN program.',
     'Review recent e-file activity under your EFIN, and ask the IRS about a new CAF number if yours may be compromised.']);
   h2('Contacts');
@@ -255,7 +258,7 @@ export function buildPlan(a) {
     ['314.4(f)', 'Oversight of service providers', 'Section 6, Appendix C'],
     ['314.4(g)', 'Evaluating and adjusting the program', 'Section 8'],
     ['314.4(h)', `Incident response plan${small ? ' (exempt under 314.6, included by choice)' : ''}`, 'Section 7, Appendix D'],
-    ['314.4(i)', `Annual written report${small ? ' (exempt under 314.6)' : ''}`, small ? 'Not required' : 'Section 2'],
+    ['314.4(i)', `Annual written report${small ? ' (exempt under 314.6)' : ''}`, small ? 'Not required' : 'Sections 2 and 8'],
     ['314.4(j)', 'Notice to the FTC', 'Section 7'],
   ], [16, 44, 40]);
   note(`Prepared with HonestWISP from answers given by the firm. Rule text last reviewed ${longDate(RULE_REVIEWED)}. This document is not legal advice, and no government agency has reviewed or approved it.`);

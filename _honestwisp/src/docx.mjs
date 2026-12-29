@@ -21,8 +21,8 @@ function table(head, rows, pct) {
   return [new Table({
     width: { size: W, type: WidthType.DXA }, columnWidths: w,
     rows: [new TableRow({ tableHeader: true, cantSplit: true, children: head.map((t, i) => cell(t, i, true)) }),
-      ...rows.map(r => new TableRow({ cantSplit: true, height: { value: 380, rule: 'atLeast' }, children: r.map((t, i) => cell(t, i, false)) }))],
-  }), new Paragraph({ children: [], spacing: { after: 120 } })];
+      ...rows.map(r => new TableRow({ cantSplit: true, height: { value: 350, rule: 'atLeast' }, children: r.map((t, i) => cell(t, i, false)) }))],
+  }), new Paragraph({ children: [], spacing: { before: 0, after: 0, line: 160, lineRule: 'exact' } })];
 }
 
 const render = {
@@ -38,7 +38,7 @@ const render = {
   h2: b => [new Paragraph({ children: [run(b.text)], heading: HeadingLevel.HEADING_2, keepNext: true })],
   p: b => [para(b.text)],
   ul: b => b.items.map(t => para(t, { numbering: { reference: 'dots', level: 0 }, spacing: { after: 70, line: 264 } })),
-  ol: (b, ctx) => { const instance = ++ctx.lists; return b.items.map(t => para(t, { numbering: { reference: 'nums', level: 0, instance }, spacing: { after: 80, line: 264 } })); },
+  ol: (b, ctx) => { const instance = ++ctx.lists; return b.items.map(t => para(t, { numbering: { reference: 'nums', level: 0, instance }, spacing: { after: 50, line: 246 } })); },
   table: b => table(b.head, b.rows, b.widths),
   control: b => [new Paragraph({ children: [run(`${b.status}. `, { bold: true }), run(b.text), run(`  [${b.cite}]`, { color: '666666', size: 18 })], spacing: { after: 130, line: 276 } })],
   open: b => [

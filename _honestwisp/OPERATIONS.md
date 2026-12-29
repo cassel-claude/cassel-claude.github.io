@@ -4,7 +4,7 @@ Started December 29, 2026. Claude runs the product, support drafts, marketing dr
 
 ## The bet
 
-Form W-12 has every paid preparer acknowledge that the law requires a written information security plan. The IRS counted 879,698 people with a 2026 PTIN on August 1, 2026. Other sellers prove that people pay: about $29 to $39 for blank templates, $149 a year for one questionnaire tool, and $550 to $999 for done-for-you service (search results, December 29, 2026).
+Form W-12 has every paid preparer acknowledge that the law requires a written information security plan. The IRS counted 908,973 people with a 2026 PTIN on December 1, 2026. Other sellers prove that people pay: about $29 to $39 for blank templates, $149 a year for one questionnaire tool, and $550 to $999 for done-for-you service (search results, December 29, 2026).
 
 What could sink it:
 
@@ -39,6 +39,7 @@ Owner:
 
 Claude, after that:
 
+0. Move the code to a private repository. This one is public, so anyone can read the product and this plan.
 1. Create the $79 product and payment link. Set its after-payment page to `https://honestwisp.com/?session_id={CHECKOUT_SESSION_ID}`.
 2. Create the Vercel project with root folder `_honestwisp` and add the settings in the README.
 3. Buy once with a real card, download the plan, open it in Word, then refund it and confirm that the refunded session no longer unlocks.
@@ -55,6 +56,8 @@ Test one channel at a time so the result means something. Record every test in t
 | 3 | Postcards to preparers in the public IRS PTIN list | up to $90 (100 cards at $0.90 or less) | 100 cards, no sale |
 
 Resellers come first because one yes reaches many preparers and costs nothing. Postcards come last because they are hard to make pay: at $0.90 a card, 1.2% of recipients must buy just to break even.
+
+The list is free on irs.gov, split by state, and was last updated August 14, 2026. It has names, business names, postal addresses, phone numbers and some websites, but no email addresses. In the Wyoming file, 100% of the 1,243 rows had an address, 89% a phone number and 35% a website.
 
 Rules for all of it: no invented customers, reviews or deadlines. No suggestion that the IRS or FTC sent, approved or requires *this* product. Every marketing email names the seller, gives a postal address and has a way to opt out. No bulk email.
 
@@ -102,3 +105,4 @@ Set before launch so that hope doesn't move them.
 | Date | What | Result |
 | --- | --- | --- |
 | 2026-12-29 | Built the product. Considered and dropped public-record lead lists: many near-identical sellers at around $2 per 1,000 rows | Ready for launch steps |
+| 2026-12-29 | Checked the plan against 16 CFR 314.2, 314.4 and 314.6, Form W-12 (Rev. October 2026) and IRS breach guidance | Added a missing rule: unauthorized access is presumed to be acquisition. Five smaller additions |

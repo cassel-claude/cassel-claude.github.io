@@ -43,6 +43,19 @@ test('FTC notice applies whatever the size', () => {
   for (const a of [soloSample(), officeSample()]) assert.match(text(buildPlan(a)), /500 or more consumers.*30 days/);
 });
 
+test('breach section says that access is presumed to be acquisition', () => {
+  for (const a of [soloSample(), officeSample()]) {
+    const plan = buildPlan(a);
+    assert.match(text(plan), /presumes that they acquired it/);
+    assert.ok(plan.some(b => b.t === 'ol' && b.items.some(i => /Unauthorized access counts unless/.test(i))), 'missing from the breach sheet');
+  }
+});
+
+test('larger firms get the contents of the annual report', () => {
+  assert.match(text(buildPlan(officeSample())), /annual written report covers the overall status/);
+  assert.ok(!text(buildPlan(soloSample())).includes('annual written report covers'));
+});
+
 test('an outside Qualified Individual needs a named overseer in the firm', () => {
   const a = officeSample(); a.seniorName = ' ';
   assert.deepEqual(missing(a).map(m => m.id), ['seniorName']);
