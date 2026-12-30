@@ -5,6 +5,7 @@ import { angDiff, clamp, damp, lerp, rng } from './util.js';
 import { clearView, groundAt, inZone, inCover, resolve } from './world.js';
 import { noticeRate } from './stealth.js';
 import { TEX, bumpGLSL, layers, touch } from './gfx.js';
+import { FOOT, Gait, addToes, limbs } from './walk.js';
 
 // ---------------------------------------------------------------- the wardrobe file
 const FOLK = { kinds: {} }, SKINS = ['cauc', 'youngm', 'oldm', 'youngf', 'oldf', 'short', 'strand', 'bits'];
@@ -12,12 +13,13 @@ let flesh;
 async function unpack() { const s = atob((await import('../tex/folk.js')).default), z = new Uint8Array(s.length); for (let i = 0; i < z.length; i++) z[i] = s.charCodeAt(i); return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
 export async function loadFolk() {
   const [b, tex] = await Promise.all([unpack(), layers(SKINS.map((n) => 'p_' + n), touch ? 512 : 1024, true)]);
-  const n = new Uint32Array(b, 4, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))), o = 8 + n; Object.assign(FOLK, { bones: h.bones, parent: h.parent });
+  const n = new Uint32Array(b, 4, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))), o = 8 + n; Object.assign(FOLK, { bones: [...h.bones, 'toeL', 'toeR'], parent: [...h.parent, FOOT, FOOT + 1] });
   for (const [k, d] of Object.entries(h.kinds)) {
     const v = d.n, p = new Int16Array(b, o + d.p, v * 4), q = new Int8Array(b, o + d.nn, v * 4), t = new Int16Array(b, o + d.u, v * 2), P = new Float32Array(v * 3), N = new Float32Array(v * 3), U = new Float32Array(v * 2), L = new Float32Array(v);
     for (let i = 0; i < v; i++) { for (let j = 0; j < 3; j++) { P[i * 3 + j] = p[i * 4 + j] / 1e4; N[i * 3 + j] = q[i * 4 + j] / 127; } U[i * 2] = t[i * 2] / 2048; U[i * 2 + 1] = t[i * 2 + 1] / 2048; L[i] = p[i * 4 + 3]; }
-    const g = new THREE.BufferGeometry(), a = (name, arr, size, norm) => g.setAttribute(name, new THREE.BufferAttribute(arr, size, norm)); a('position', P, 3); a('normal', N, 3); a('uv', U, 2); a('layer', L, 1); a('tint', new Uint8Array(b, o + d.c, v * 4), 4, true); a('skinIndex', new Uint8Array(b, o + d.si, v * 4), 4); a('skinWeight', new Uint8Array(b, o + d.sw, v * 4), 4, true); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, o + d.f, d.t * 3), 1));
-    const J = d.J, r = J[0], len = (x, y) => Math.hypot(J[x][1] - J[y][1], J[x][2] - J[y][2]); FOLK.kinds[k] = { g, J, top: d.top, inv: J.map((j) => new THREE.Matrix4().makeTranslation(-j[0], -j[1], -j[2])), thigh: len(13, 15), calf: len(15, 17), a0: Math.atan2(J[15][2] - J[13][2], J[13][1] - J[15][1]), b0: Math.atan2(J[17][2] - J[15][2], J[15][1] - J[17][1]), r };
+    const si = new Uint8Array(b, o + d.si, v * 4), sw = new Uint8Array(b, o + d.sw, v * 4); addToes(d.J, P, si, sw);
+    const g = new THREE.BufferGeometry(), a = (name, arr, size, norm) => g.setAttribute(name, new THREE.BufferAttribute(arr, size, norm)); a('position', P, 3); a('normal', N, 3); a('uv', U, 2); a('layer', L, 1); a('tint', new Uint8Array(b, o + d.c, v * 4), 4, true); a('skinIndex', si, 4); a('skinWeight', sw, 4, true); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, o + d.f, d.t * 3), 1));
+    const J = d.J, limb = limbs(J); FOLK.kinds[k] = { g, J, top: d.top, inv: J.map((j) => new THREE.Matrix4().makeTranslation(-j[0], -j[1], -j[2])), limb, thigh: limb[0].a, calf: limb[0].b };
   }
   flesh = dress(tex);
 }
@@ -43,35 +45,31 @@ function dress(tex) { // skin, cloth, hair, lacquer and eyes in one material
 function clothe(kind, bones) { const k = FOLK.kinds[kind], m = new THREE.SkinnedMesh(k.g, flesh); m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.75); m.bind(new THREE.Skeleton(bones, k.inv), new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; m.layers.set(1); return m; }
 
 // ---------------------------------------------------------------- movement
-const LONG = { shino: 1, widow: 1, wife: 1, padre: 1, merchant: 0.8, headman: 0.7 }, FOLD = { shino: 1, widow: 1, wife: 0.8, padre: 1, headman: 1, merchant: 0.5 }, ARMED = { guard: 1, camp: 1, isle: 1 };
+const LONG = { shino: 1, widow: 1, wife: 1, padre: 1, merchant: 0.8, headman: 0.7 }, ARMED = { guard: 1, camp: 1, isle: 1 };
 export class Person {
   constructor(kind, x, z, ry = 0) {
-    this.kind = kind; this.x = x; this.z = z; this.ry = ry; this.speed = 0; this.phase = Math.random() * 6; this.crouch = 0; this.down = 0; this.swim = 0; this.v = 0; this.t = Math.random() * 60; this.act = 0; this.talk = 0;
-    const k = (this.k = FOLK.kinds[kind]), g = (this.group = new THREE.Group()); this.b = {};
+    this.kind = kind; this.x = x; this.z = z; this.ry = ry; this.speed = 0; this.crouch = 0; this.down = 0; this.swim = 0; this.v = 0; this.t = Math.random() * 60; this.act = 0; this.talk = 0;
+    const k = (this.k = FOLK.kinds[kind]), g = (this.group = new THREE.Group()); g.rotation.order = 'YXZ'; this.b = {}; // so that falling and swimming tip the body forward or back, whichever way it faces
     const bones = FOLK.bones.map((n, i) => { const b = new THREE.Bone(), j = k.J[i], q = FOLK.parent[i]; b.name = n; b.position.set(j[0] - (q < 0 ? 0 : k.J[q][0]), j[1] - (q < 0 ? 0 : k.J[q][1]), j[2] - (q < 0 ? 0 : k.J[q][2])); this.b[n] = b; return b; });
-    bones.forEach((b, i) => (FOLK.parent[i] < 0 ? g : bones[FOLK.parent[i]]).add(b)); this.bones = bones; this.body = bones[2]; g.add((this.skin = clothe(kind, bones))); if (kind !== 'pilot' && kind !== 'shino') g.scale.setScalar(0.975 + Math.abs(Math.sin(x * 12.9 + z * 7.1)) * 0.05);
+    bones.forEach((b, i) => (FOLK.parent[i] < 0 ? g : bones[FOLK.parent[i]]).add(b)); this.bones = bones; this.gait = new Gait(k); g.add((this.skin = clothe(kind, bones))); if (kind !== 'pilot' && kind !== 'shino') g.scale.setScalar(0.975 + Math.abs(Math.sin(x * 12.9 + z * 7.1)) * 0.05);
     this.y = groundAt(x, z, 1e9); this.pose(0);
   }
   pose(dt) {
-    const b = this.b, k = this.k, long = LONG[this.kind] || 0, fold = FOLD[this.kind] || 0, armed = ARMED[this.kind]; this.v = dt ? damp(this.v, this.speed, 11, dt) : this.speed; this.t += dt; const v = this.v, T = this.t;
+    const b = this.b, long = LONG[this.kind] || 0, armed = ARMED[this.kind]; this.v = dt ? damp(this.v, this.speed, 11, dt) : this.speed; this.t += dt; const T = this.t, c = this.crouch;
     this.act = damp(this.act, this.alarm ? 1 : 0, 7, dt); this.talk = damp(this.talk, this.talking ? 1 : 0, 5, dt);
-    const run = clamp((v - 2.6) / 2.6), w = clamp(v / 1.1), c = this.crouch, stride = lerp(1.35, 2.5, run) * (1 - long * 0.3) * (1 - c * 0.25); if (v > 0.05) this.phase += (dt * v * Math.PI) / stride * 1.0;
-    const A = w * lerp(0.42, 0.8, run) * (1 - long * 0.42), K = w * lerp(0.95, 1.75, run) * (1 - long * 0.45), low = [0, 0], S = Math.sin(this.phase), Cc = Math.cos(this.phase), sway = Math.sin(T * 0.7) * (1 - w), breath = Math.sin(T * 1.7);
-    ['L', 'R'].forEach((s, i) => {
-      const f = this.phase + i * Math.PI, th = A * Math.cos(f) + run * 0.12 + c * (1.02 + i * 0.12) + (this.swim ? Math.sin(T * 7 + i * 3.14) * 0.35 * this.swim : 0), kn = 0.05 * w + K * Math.pow(Math.max(0, -Math.sin(f + 0.5)), 1.4) + run * 0.18 + c * (1.75 + i * 0.1);
-      const thb = b['thigh' + s], cb = b['calf' + s], fb = b['foot' + s]; thb.rotation.x = -th; cb.rotation.x = kn; const lift = Math.max(0, -Math.sin(f + 0.5)) * w; fb.rotation.x = (th - kn) * (1 - lift * 0.55) + lift * 0.45 - Math.max(0, Math.cos(f)) ** 6 * 0.22 * w + (this.swim ? 0.9 : 0); thb.rotation.z = (i ? 1 : -1) * (-0.02 * w + c * 0.12);
-      low[i] = k.thigh * Math.cos(th + k.a0) + k.calf * Math.cos(th - kn + k.b0) + 0.05 * Math.max(0, Math.sin(fb.rotation.x + thb.rotation.x + cb.rotation.x));
-    });
-    const rest = k.thigh * Math.cos(k.a0) + k.calf * Math.cos(k.b0), drop = Math.max(low[0], low[1]) - rest, fly = run * Math.abs(Math.sin(this.phase + 0.6)) * 0.055;
-    b.root.position.y = k.J[0][1] + drop * (1 - this.swim) * (1 - this.down) + fly; b.root.rotation.set(0.05 * run + c * 0.18, -A * Cc * 0.16, S * 0.025 * w + sway * 0.012); b.root.position.x = sway * 0.012 - S * 0.012 * w;
-    b.spine.rotation.set(0.03 * w + run * 0.12 + c * 0.32, A * Cc * 0.12, -sway * 0.012); b.chest.rotation.set(run * 0.08 + c * 0.22 + breath * 0.008, A * Cc * 0.24, 0); b.neck.rotation.set(-run * 0.1 - c * 0.28, 0, 0); b.head.rotation.set(-run * 0.1 - c * 0.3 + this.talk * Math.sin(T * 3.1) * 0.06, -A * Cc * 0.12 + Math.sin(T * 0.43) * 0.1 * (1 - w) * (1 - this.talk), this.talk * Math.sin(T * 1.9) * 0.05);
-    const sw = A * lerp(0.75, 1.05, run) * (1 - fold * 0.85), el = lerp(0.12, 1.25, run) * w * (1 - fold), idle = breath * 0.012;
-    b.armL.rotation.set(sw * Cc + idle - c * 0.55, 0, 0.02 + run * 0.12); b.armR.rotation.set((armed ? 0.25 : 1) * -sw * Cc - idle - c * 0.55, 0, -0.02 - run * 0.12); b.foreL.rotation.set(-el - Math.max(0, -Cc) * 0.25 * A - c * 0.5, 0, 0); b.foreR.rotation.set(armed ? 0 : -el - Math.max(0, Cc) * 0.25 * A - c * 0.5, 0, 0); b.handL.rotation.x = b.handR.rotation.x = 0;
+    const far = Person.eye ? Math.hypot(this.x - Person.eye.x, this.z - Person.eye.z) : 0, ground = this.aboard || far > 45 ? null : (x, z) => Math.max(groundAt(x, z, this.y + 0.3), -1.15);
+    const { w, idle } = this.gait.move(this, this.v, dt, { reach: 1 - long * 0.36, ground, fine: far < 16 }), still = 1 - w;
+    if (this.swim) ['L', 'R'].forEach((s, i) => { const q = this.swim, u = Math.sin(T * 7 + i * Math.PI); b['thigh' + s].rotation.x = lerp(b['thigh' + s].rotation.x, 0.1 + u * 0.3, q); b['calf' + s].rotation.x = lerp(b['calf' + s].rotation.x, 0.22 - u * 0.18, q); b['foot' + s].rotation.x = lerp(b['foot' + s].rotation.x, 0.85, q); });
+    b.chest.rotation.x += idle * 0.01 + c * 0.2; b.spine.rotation.x += c * 0.26; b.neck.rotation.x -= c * 0.26; b.head.rotation.x += -c * 0.3 + this.talk * Math.sin(T * 3.1) * 0.06; b.head.rotation.y += Math.sin(T * 0.43) * 0.12 * still * (1 - this.talk); b.head.rotation.z += this.talk * Math.sin(T * 1.9) * 0.05;
+    ['L', 'R'].forEach((s, i) => { const free = 1 - this.k.limb[i].busy; b['arm' + s].rotation.x += (idle * 0.01 - c * 0.35) * free; b['fore' + s].rotation.x -= c * 0.45 * free; });
     if (this.talk > 0.01) { const q = this.talk, u = 0.5 + 0.5 * Math.sin(T * 2.3); b.armR.rotation.x -= q * (0.25 + 0.25 * u) * (armed ? 0 : 1); b.foreR.rotation.x -= q * (0.35 + 0.35 * Math.sin(T * 2.9)) * (armed ? 0 : 1); b.armL.rotation.x -= q * 0.12 * u; b.foreL.rotation.x -= q * 0.2 * u; }
     if (armed) { const q = this.act; b.armR.rotation.x += q * 0.55; b.foreR.rotation.x += q * 0.2; b.prop.rotation.set(q * 1.36 - (b.armR.rotation.x + b.foreR.rotation.x + b.chest.rotation.x + b.spine.rotation.x + b.root.rotation.x), 0, 0); b.armL.rotation.x -= q * 0.7; b.foreL.rotation.x -= q * 0.95; b.foreL.rotation.y = -q * 0.5; }
     this.group.position.set(this.x, this.y, this.z); this.group.rotation.set(0, this.ry, 0);
-    if (this.swim) { const q = this.swim, u = T * 4.2; this.group.rotation.x = 1.2 * q; this.group.position.y += 0.35 * q; b.neck.rotation.x -= 0.5 * q; b.head.rotation.x -= 0.4 * q; b.armL.rotation.x = lerp(b.armL.rotation.x, -1.6 + Math.sin(u) * 1.3, q); b.armR.rotation.x = lerp(b.armR.rotation.x, -1.6 - Math.sin(u) * 1.3, q); }
-    if (this.down) { const q = this.down; this.group.rotation.x = -1.5 * q; this.group.position.y += 0.16 * q; b.armL.rotation.z = 0.7 * q; b.armR.rotation.z = -0.5 * q; b.calfR.rotation.x = 0.5 * q; b.thighR.rotation.x = -0.35 * q; b.head.rotation.y = 0.6 * q; b.prop.rotation.z = -1.2 * q; }
+    if (this.swim) { const q = this.swim, u = T * 4.2; this.group.rotation.x = 1.2 * q; this.group.position.y += 0.35 * q; this.group.position.x -= Math.sin(this.ry) * 0.8 * q; this.group.position.z -= Math.cos(this.ry) * 0.8 * q; b.neck.rotation.x -= 0.5 * q; b.head.rotation.x -= 0.4 * q; b.armL.rotation.x = lerp(b.armL.rotation.x, -1.6 + Math.sin(u) * 1.3, q); b.armR.rotation.x = lerp(b.armR.rotation.x, -1.6 - Math.sin(u) * 1.3, q); }
+    if (this.down) { // flat on the back, arms fallen open, the spear beside the hand
+      const q = this.down; this.group.rotation.x = -1.5 * q; this.group.position.y += 0.13 * q; const to = (n, x, y, z) => { const e = b[n].rotation; e.set(lerp(e.x, x, q), lerp(e.y, y, q), lerp(e.z, z, q)); };
+      to('armL', 0.12, 0, 0.75); to('foreL', -0.1, 0, 0.1); to('armR', 0.1, 0, -0.5); to('foreR', armed ? 1.2 : -0.25, 0, 0); to('thighL', 0.05, 0.15, 0.1); to('thighR', -0.3, -0.2, -0.12); to('calfR', 0.55, 0, 0); to('calfL', 0.05, 0, 0); to('footL', 0.45, 0.3, 0); to('footR', 0.3, -0.4, 0); to('head', 0.05, 0.6, 0); if (armed) to('prop', -1.3, 0, 0.35);
+    }
   }
   face(x, z, dt, rate = 7) { this.ry += angDiff(this.ry, Math.atan2(x - this.x, z - this.z)) * (1 - Math.exp(-rate * dt)); }
   walk(tx, tz, v, dt) {

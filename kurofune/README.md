@@ -26,12 +26,14 @@ The setting follows the history of William Adams, the English pilot who reached 
 | `js/sky.js`, `js/sea.js` | Hour of day, clouds and sky light; waves, reflections, foam and wakes |
 | `js/terrain.js`, `js/land.js` | The bay's shape; its ground, grass, trees and rocks |
 | `js/mesher.js`, `js/world.js`, `js/ships.js` | Building models from code; the buildings and collision; ships, sailing, patrol boats |
-| `js/people.js` | Characters, their movement, watchmen |
+| `js/people.js` | Characters, gestures, watchmen |
+| `js/walk.js`, `js/gait.js` | How people walk and run: blending recorded strides by speed, planting feet, following slopes and steps; the seven recorded strides |
 | `js/fx.js` | Smoke, spray, dust and fire |
 | `js/main.js` | Main loop, input, camera |
 | `js/ui.js`, `js/audio.js`, `js/battle.js` | Interface, synthesised sound, battle view |
 | `js/voice.js`, `voice/` | Playing the spoken lines; the 300 recordings, five MP3 files and an index of where each line starts |
 | `tools/record.py`, `tests/script.mjs` | Making the recordings; the list of every spoken line, found by playing all branches of the story |
+| `tools/gait.py` | Cutting the strides out of the motion capture library |
 | `tex/` | Surfaces, leaves and skins, and `folk.js`: every character's mesh and skeleton |
 
 `{word}` in a Japanese line marks a learnable word; `{kuru:kita}` shows an inflected form of one.

@@ -4,7 +4,7 @@ import { height, slope } from './terrain.js';
 import * as W from './world.js';
 import { Picture, loadTextures, TEX, cut } from './gfx.js';
 import { env as SKY, makeSky, setHour, darkness, tickSky, SkyLight } from './sky.js';
-import { makeWater, Mirror } from './sea.js';
+import { makeWater, Mirror, keepDry } from './sea.js';
 import { makeGround, makeGrass, plantAll, sortWoods, wind as air } from './land.js';
 import { Person, strawDisguise, loadFolk } from './people.js';
 import { Boat, Patrol, makeShip, sailStep, windShare } from './ships.js';
@@ -144,7 +144,7 @@ class Game {
 
   // ---- one tick
   step(dt) {
-    this.time += dt; const dl = this.look(); this.ui.tick();
+    this.time += dt; Person.eye = this.camera.position; const dl = this.look(); this.ui.tick();
     if (this.mode === 'battle') { this.battle?.look(...dl); this.battle?.update(dt, innerWidth, innerHeight); tickAudio(dt, { surf: 0, wind: 0.12, tension: 0, quiet: true }); tap.clear(); return; }
     this.env(dt); const still = this.freeze || this.ui.busy;
     if (this.mode === 'title') { const a = Math.sin(this.time * 0.04) * 0.5 + 0.75, s = this.ship; this.camera.position.set(s.x + Math.sin(a) * 38, 7, s.z + 14 + Math.cos(a) * 38); this.camera.lookAt(s.x, 5.5, s.z + 2); if (innerWidth > innerHeight) this.camera.rotateY(0.3 + clamp((1150 - innerWidth) / 1300, 0, 0.3)); else this.camera.rotateX(-0.2); s.float(this.time, 1, dt); }
@@ -244,7 +244,7 @@ class Game {
   }
   render() {
     this.r.info.reset(); if (this.mode === 'battle' && this.battle) { cut.who = null; this.battle.dress(this.pic.look, this.time); this.pic.draw(this.battle.scene, this.battle.camera); return; }
-    const c = this.camera; c.updateMatrixWorld(); const u = this.water.material.uniforms; u.eye.value.setFromMatrixPosition(c.matrixWorld); this.sky.position.set(u.eye.value.x, 0, u.eye.value.z); this.grass.follow(c); this.grass.visible = this.mode !== 'sail' && this.mode !== 'title'; sortWoods(c.position, this.thinWoods || this.dense);
+    const c = this.camera; c.updateMatrixWorld(); const u = this.water.material.uniforms; keepDry(this.water, [this.ship, this.nau, ...this.patrols]); u.eye.value.setFromMatrixPosition(c.matrixWorld); this.sky.position.set(u.eye.value.x, 0, u.eye.value.z); this.grass.follow(c); this.grass.visible = this.mode !== 'sail' && this.mode !== 'title'; sortWoods(c.position, this.thinWoods || this.dense);
     if (this.mirror) { if (u.eye.value.y < 40 && !this.noMirror) this.mirror.draw(this.r, this.scene, c, [this.water, this.grass]); else u.hasMir.value = 0; }
     cut.who = this.mode === 'play' ? this.player : null; this.pic.draw(this.scene, c); if (this.mode !== 'title') this.ui.marks(this.marks, c, innerWidth, innerHeight);
   }

@@ -1,7 +1,7 @@
 // Ground, grass, trees and rocks: everything that grows or lies on the height field.
 import * as THREE from '../vendor/three.module.min.js';
 import { GRID, heights, height, slope, roadDist } from './terrain.js';
-import { P, cover, inZone, addRound, boxes } from './world.js';
+import { BOATS, P, cover, inZone, addRound, boxes } from './world.js';
 import { Mesher, MAT, solid, tint } from './mesher.js';
 import { TEX, noiseGLSL, bumpGLSL, touch } from './gfx.js';
 import { clamp, smooth, rng, fbm } from './util.js';
@@ -19,6 +19,7 @@ function survey(shade) {
     const wood = smooth(0.56, 0.42, n) * smooth(2.4, 5, h);
     let sand = smooth(2.15, 1.45, h + (n2 - 0.5) * 0.7), rock = smooth(0.62, 0.95, s + (n2 - 0.5) * 0.3) * (1 - sand * 0.7), path = smooth(3.3, 1.5, r + (n2 - 0.5) * 2.2) * 0.95, litter = wood * 0.7;
     path = Math.max(path, 0.85 * smooth(25, 13, Math.hypot(x - v.x, z - v.z) + (n2 - 0.5) * 16)); path = Math.max(path, 0.75 * smooth(26, 14, Math.hypot(x - 204, z - 312) + (n2 - 0.5) * 14), 0.8 * smooth(15, 8, Math.hypot(x - P.camp.x, z - P.camp.z) + (n2 - 0.5) * 8), 0.7 * smooth(9, 4, Math.hypot(x - P.sakuma.x, z - P.sakuma.z) + (n2 - 0.5) * 5));
+    for (const b of BOATS) path = Math.max(path, smooth(5, 2.6, Math.hypot(x - b[0], z - b[1]))); // bare where boats are hauled up
     let court = 0; if (Math.abs(x - k.x) < 40 && Math.abs(z - k.z) < 36) { court = 0.9; path = 0.55; sand = 0.45; litter = 0; }
     const sh = shade[j * Q + i]; litter = Math.max(litter, Math.min(1, sh * 1.3)) * (1 - sand); rock *= 1 - path;
     A[o] = clamp(litter * (1 - path)) * 255; A[o + 1] = clamp(rock) * 255; A[o + 2] = clamp(sand) * 255; A[o + 3] = clamp(path) * 255;

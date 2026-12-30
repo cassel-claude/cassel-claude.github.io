@@ -3,16 +3,19 @@ import * as THREE from '../vendor/three.module.min.js';
 import { GRID, heights } from './terrain.js';
 import { env } from './sky.js';
 import { TEX, noiseGLSL, touch } from './gfx.js';
+import { PLAN } from './ships.js';
 
 export function makeWater() {
   const N = GRID.n + 1, map = new THREE.DataTexture(THREE.DataUtils ? Uint16Array.from(heights, (h) => THREE.DataUtils.toHalfFloat(h)) : heights, N, N, THREE.RedFormat, THREE.HalfFloatType); map.minFilter = map.magFilter = THREE.LinearFilter; map.needsUpdate = true;
   const mat = new THREE.ShaderMaterial({ fog: false, toneMapped: false,
-    uniforms: { t: { value: 0 }, amp: { value: 1 }, map: { value: map }, sea: { value: TEX.sea }, hor: { value: env.hor }, zen: { value: env.zen }, sun: { value: env.sunDir }, sc: { value: env.sunCol }, power: { value: 1 }, night: { value: 0 }, storm: { value: 0 }, eye: { value: new THREE.Vector3() }, mir: { value: null }, mm: { value: new THREE.Matrix4() }, hasMir: { value: 0 }, ship: { value: new THREE.Vector4() }, shipS: { value: new THREE.Vector3(0, 19, 5.6) } },
+    uniforms: { t: { value: 0 }, amp: { value: 1 }, map: { value: map }, sea: { value: TEX.sea }, hor: { value: env.hor }, zen: { value: env.zen }, sun: { value: env.sunDir }, sc: { value: env.sunCol }, power: { value: 1 }, night: { value: 0 }, storm: { value: 0 }, eye: { value: new THREE.Vector3() }, mir: { value: null }, mm: { value: new THREE.Matrix4() }, hasMir: { value: 0 }, ship: { value: new THREE.Vector4() }, shipS: { value: new THREE.Vector3(0, 19, 5.6) }, plan: { value: PLAN }, hullM: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, hullK: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } },
     vertexShader: `uniform float t,amp;uniform vec3 eye;uniform mat4 mm;varying vec3 w;varying vec4 mu;varying float hh;void main(){vec3 q=position;q.x=eye.x+sign(q.x)*pow(abs(q.x),2.4)*1500.;q.z=eye.z+sign(q.z)*pow(abs(q.z),2.4)*1500.;
       hh=.28*sin(q.x*.06+t*.9)+.22*sin(q.z*.08-t*1.1+q.x*.03)+.12*sin((q.x+q.z)*.17+t*1.7);mu=mm*vec4(q.x,0.,q.z,1.);q.y=hh*amp;w=q;gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);}`,
-    fragmentShader: `uniform float t,amp,night,storm,power,hasMir;uniform sampler2D map,sea,mir;uniform vec3 hor,zen,sun,sc,eye;uniform vec4 ship;uniform vec3 shipS;varying vec3 w;varying vec4 mu;varying float hh;${noiseGLSL}
+    fragmentShader: `uniform float t,amp,night,storm,power,hasMir;uniform sampler2D map,sea,mir;uniform vec3 hor,zen,sun,sc,eye;uniform vec4 ship;uniform vec3 shipS;uniform sampler2D plan;uniform mat4 hullM[4];uniform vec4 hullK[4];varying vec3 w;varying vec4 mu;varying float hh;${noiseGLSL}
     vec2 rp(vec2 u){return texture2D(sea,u).xy*2.-1.;}
-    void main(){vec2 p=w.xz;vec2 q=(p-vec2(${GRID.x0}.,${GRID.z0}.))/${GRID.size}.;float inside=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);
+    // hulls keep the sea out: nothing is drawn between a ship's own planks
+    void dry(mat4 m,vec4 k){vec3 q=(m*vec4(w,1.)).xyz;if(abs(q.z)<k.y&&abs(q.x)<k.y&&q.y>k.z&&q.y<k.z+k.w+3.){float b=texture2D(plan,vec2(q.z/k.y*.5+.5,(k.x+clamp((q.y-k.z)/k.w,0.,1.)*.96875+.015625)/3.)).r;if(abs(q.x)<b-.07)discard;}}
+    void main(){vec2 p=w.xz;dry(hullM[0],hullK[0]);dry(hullM[1],hullK[1]);dry(hullM[2],hullK[2]);dry(hullM[3],hullK[3]);vec2 q=(p-vec2(${GRID.x0}.,${GRID.z0}.))/${GRID.size}.;float inside=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);
       float bed=mix(-15.,texture2D(map,(q*${GRID.n}.+.5)/${N}.).r,inside);float dep=max(w.y-bed,0.);float dist=length(w-eye);vec3 V=normalize(eye-w);
       // slope of the swell, then three scales of ripple
       vec2 g=vec2(.0168*cos(p.x*.06+t*.9)+.0066*cos(p.y*.08-t*1.1+p.x*.03)+.0204*cos((p.x+p.y)*.17+t*1.7),.0176*cos(p.y*.08-t*1.1+p.x*.03)+.0204*cos((p.x+p.y)*.17+t*1.7))*amp;
@@ -39,6 +42,9 @@ export function makeWater() {
   const g = new THREE.PlaneGeometry(2, 2, touch ? 130 : 200, touch ? 130 : 200); g.rotateX(-Math.PI / 2);
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 5; return m;
 }
+
+// Tell the sea where the hulls are. A sinking one is left out, so that it fills.
+export function keepDry(water, ships) { const U = water.material.uniforms; ships.forEach((b, i) => { const on = b.g.visible && !(b.sink > 0); if (!on) { U.hullK.value[i].set(0, 0, 0, 1); return; } b.g.updateMatrix(); U.hullM.value[i].copy(b.g.matrix).invert(); U.hullK.value[i].set(...b.dry); }); }
 
 // A second look at the world from under the surface, for desktop machines.
 export class Mirror {
