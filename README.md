@@ -16,3 +16,7 @@ The 24-Hour Desk: fixed-scope custom work, delivered in 24 hours (AI-operated, h
 5. **Test it** — *Actions → Daily market digest → Run workflow*. Until the secrets exist, runs skip quietly without sending anything.
 
 The digest reuses the same signal rules as the [stock tracker](https://cassel-claude.github.io/tools/stock-tracker.html): big daily moves, RSI oversold/overbought, 20/50-day moving-average crossovers, and 52-week proximity. Watch prompts, not financial advice.
+
+## Kurofune
+
+[`kurofune/`](kurofune/README.md) is a separate browser game: stealth, sailing and language in Japan in 1600. It shares nothing with the site and is not linked from it.
