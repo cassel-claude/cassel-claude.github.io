@@ -5,6 +5,9 @@
     python record.py hear  lines.json WORK        a speech recogniser writes down each take and marks it
     python record.py pack  lines.json WORK kurofune/voice
 
+Three short lines (O-Tane's "umi", Shino's "teki da", the pilot's "umi e iku") were chosen from a wider sweep of speeds and sounds;
+"umi" was cut from "hora, umi", because alone it began with a glide.
+
 KOKORO is a folder with kokoro.onnx, config.json and voices/*.bin (Kokoro-82M v1.0, Apache 2.0); WHISPER one with a
 faster-whisper model. PART=1/4 does a quarter of the work, so four can run at once.
 Python packages: onnxruntime, numpy, scipy, soundfile, misaki[en,ja], pyopenjtalk, faster-whisper; and ffmpeg.
@@ -96,13 +99,14 @@ def tremble(w, age): # an old voice wavers a little in pitch and strength
     at = np.arange(len(w)) + age * (12 * np.sin(2 * np.pi * 5.1 * t) / 5.1 * 2 + 6 * wob); return np.interp(at, np.arange(len(w)), w) * (1 - .09 * age * (1 + np.sin(2 * np.pi * 5.6 * t + 1)) / 1)
 def take(by, text, jp, n):
     c = CAST[by]; size = c.get('size', 1); speed = c['pace'] / size * (1, .94, 1.05, .9, 1, .95)[n % 6]; lean = (0, 12, 25, 40, 60, 90)[n % 6]
+    if len(bare(text)) < 12: speed *= (1.15, 1.25, 1.05)[n % 3]; lean += 14 # a word on its own drags otherwise
     bits, run = [], ''
     for s in re.split(r'(?<=[.?!])\s+', text): # a few sentences at a time keeps the melody steady
         if run and len(run) + len(s) > 120: bits.append(run); run = s
         else: run = f'{run} {s}'.strip()
     bits.append(run); out = []
     for b in bits:
-        p = (japanese if jp else english)(b); w = trim(utter(p, c['mix'], speed, lean))
+        p = (japanese if jp else english)(b); p = p.replace('β', 'w') if n % 2 else p; p = re.sub('[ɯɨ]', 'u', p) if jp and n > 2 else p; w = trim(utter(p, c['mix'], speed, lean))
         out += [w, np.zeros(int(SR * .34))]
     w = np.concatenate(out[:-1])
     if size != 1: q = 200; w = resample_poly(w, q, round(q * size))
@@ -113,6 +117,7 @@ def level(w): # same loudness for everyone, measured where there is speech, with
     return np.where(np.abs(w) > .6, np.sign(w) * (.6 + .32 * np.tanh((np.abs(w) - .6) / .32)), w).astype(np.float32)
 
 # ---- the work
+NUMBER = r'\b(a hundred and ten|(fif|eigh|twen|thir)t(een|y)([- ]two)?( thousand)?|(four|sixteen) hundred)\b' # the recogniser writes figures
 def clip_id(by, text):
     h = 0x811c9dc5
     for c in f'{by}|{bare(text)}': h = ((h ^ ord(c)) * 0x01000193) & 0xffffffff
@@ -128,7 +133,7 @@ def main():
     if job == 'speak': # a new take of whatever is missing or was marked down
         for l in mine:
             k = clip_id(l['by'], l['text']); m = marks(k)
-            if m['score'] >= float(os.environ.get('GOOD', .9)) or m['n'] >= 5 or os.path.exists(f'{work}/{k}.new.wav'): continue
+            if m['score'] >= float(os.environ.get('GOOD', .9)) or m.get('tries', 0) >= int(os.environ.get('TRIES', 5)) or os.path.exists(f'{work}/{k}.new.wav'): continue
             sf.write(f'{work}/{k}.new.wav', take(l['by'], l['text'], is_jp(l), m.get('tries', -1) + 1), SR)
     elif job == 'hear':
         from faster_whisper import WhisperModel; W = WhisperModel(os.environ['WHISPER'], device='cpu', compute_type='int8', cpu_threads=1)
@@ -140,7 +145,7 @@ def main():
             if not os.path.exists(f): continue
             w, _ = sf.read(f, dtype='float32'); jp = is_jp(l); got = ' '.join(s.text for s in W.transcribe(np.pad(resample_poly(w, 2, 3), 3200), language='ja' if jp else 'en', beam_size=5)[0]).strip()
             if jp: want = ''.join(chr(ord(c) + 96) if 'ぁ' <= c <= 'ゖ' else c for c in kana(bare(l['text']))); norm = lambda t: re.sub('[^ァ-ヶ]', '', re.sub('(?<=[オコソトノホモヨロゴドボョ])ウ', '', t.replace('ー', ''))); score = same(norm(want), norm(sound(got)))
-            else: norm = lambda t: re.sub('[^a-z]', '', plainly(t).lower()); score = same(norm(l['text']), norm(got))
+            else: norm = lambda t: re.sub('[^a-z]', '', re.sub(r'\d[\d,]*', '', plainly(t).lower())); score = same(norm(re.sub(NUMBER, '', l['text'], flags=re.I)) if re.search(r'\d', got) else norm(l['text']), norm(got))
             old = marks(k); tries = old.get('tries', -1) + 1; m = dict(by=l['by'], text=bare(l['text']), got=got, score=round(score, 3), n=tries, tries=tries, secs=round(len(w) / SR, 2))
             if score > old['score']: os.replace(f, f'{work}/{k}.wav')
             else: os.remove(f); m = {**old, 'tries': tries}
