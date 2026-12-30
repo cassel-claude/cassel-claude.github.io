@@ -14,7 +14,6 @@ export async function layers(names, size, srgb) { // one array texture, one laye
   return t;
 }
 export async function single(name, srgb) { const t = new THREE.Texture(await image(name + '.webp')); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true; return t; }
-export const bytes = async (path) => { const r = await fetch(here(path)); if (!r.ok) throw new Error('Could not load ' + path); return r.arrayBuffer(); };
 
 export const TEX = {};
 export const SURF = ['plain', 'planks', 'beam', 'thatch', 'tile', 'plaster', 'daub', 'stone', 'shoji', 'cloth', 'canvas', 'straw', 'bark', 'rock', 'scale'];

@@ -11,4 +11,4 @@ Everything borrowed here is in the public domain (CC0 1.0), open source, or unde
 
 Made for this game: every costume, suit of armour, hat and hairstyle except the pilot's, the buildings, ships, plants, leaves, sea, sky, smoke and fire, the roof, thatch, plaster, stone, cloth and paper surfaces, the animation and the sound.
 
-The clothes were cut round the body as distance fields, draped with Blender's cloth solver, then reduced to meshes the browser can draw. `tex/folk.bin` holds all fourteen, with their skeletons.
+The clothes were cut round the body as distance fields, draped with Blender's cloth solver, then reduced to meshes the browser can draw. `tex/folk.js` holds all fourteen, with their skeletons.

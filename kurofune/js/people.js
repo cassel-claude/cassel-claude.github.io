@@ -4,13 +4,14 @@ import * as THREE from '../vendor/three.module.min.js';
 import { angDiff, clamp, damp, lerp, rng } from './util.js';
 import { clearView, groundAt, inZone, inCover, resolve } from './world.js';
 import { noticeRate } from './stealth.js';
-import { TEX, bumpGLSL, bytes, layers, touch } from './gfx.js';
+import { TEX, bumpGLSL, layers, touch } from './gfx.js';
 
 // ---------------------------------------------------------------- the wardrobe file
 const FOLK = { kinds: {} }, SKINS = ['cauc', 'youngm', 'oldm', 'youngf', 'oldf', 'short', 'strand', 'bits'];
 let flesh;
+async function unpack() { const s = atob((await import('../tex/folk.js')).default), z = new Uint8Array(s.length); for (let i = 0; i < z.length; i++) z[i] = s.charCodeAt(i); return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
 export async function loadFolk() {
-  const [b, tex] = await Promise.all([bytes('tex/folk.bin'), layers(SKINS.map((n) => 'p_' + n), touch ? 512 : 1024, true)]);
+  const [b, tex] = await Promise.all([unpack(), layers(SKINS.map((n) => 'p_' + n), touch ? 512 : 1024, true)]);
   const n = new Uint32Array(b, 4, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))), o = 8 + n; Object.assign(FOLK, { bones: h.bones, parent: h.parent });
   for (const [k, d] of Object.entries(h.kinds)) {
     const v = d.n, p = new Int16Array(b, o + d.p, v * 4), q = new Int8Array(b, o + d.nn, v * 4), t = new Int16Array(b, o + d.u, v * 2), P = new Float32Array(v * 3), N = new Float32Array(v * 3), U = new Float32Array(v * 2), L = new Float32Array(v);

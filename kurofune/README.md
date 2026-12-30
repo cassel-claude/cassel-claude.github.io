@@ -30,7 +30,7 @@ The setting follows the history of William Adams, the English pilot who reached 
 | `js/fx.js` | Smoke, spray, dust and fire |
 | `js/main.js` | Main loop, input, camera |
 | `js/ui.js`, `js/audio.js`, `js/battle.js` | Interface, synthesised sound, battle view |
-| `tex/` | Surfaces, leaves and skins, and `folk.bin`: every character's mesh and skeleton |
+| `tex/` | Surfaces, leaves and skins, and `folk.js`: every character's mesh and skeleton |
 
 `{word}` in a Japanese line marks a learnable word; `{kuru:kita}` shows an inflected form of one.
 
