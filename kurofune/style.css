@@ -31,6 +31,7 @@ button:active { transform: translateY(1px); }
 #start { background: var(--red); border-color: transparent; min-width: 136px; }
 #start:hover { background: #c8492f; }
 #title button:disabled { opacity: .5; cursor: default; }
+.voice { color: var(--soft); } .voice[aria-pressed=false] { text-decoration: line-through; text-decoration-thickness: 1px; }
 #load { font-size: 16px; color: var(--soft); }
 #load:empty { display: none; }
 summary { cursor: pointer; padding: 6px 0; color: var(--soft); }
@@ -92,7 +93,7 @@ body:not(.touch):has(#sailbar:not([hidden])) #caption { bottom: 74px; }
 #tabs { display: flex; overflow-x: auto; }
 #tabs button { flex: none; border: 0; background: none; padding: 8px 13px; color: var(--soft); }
 #tabs button[aria-selected=true] { background: var(--sheet); color: var(--sheet-ink); border-radius: 2px 2px 0 0; }
-#close { flex: none; padding: 8px 14px; margin-bottom: 8px; }
+#close, #journal .voice { flex: none; padding: 8px 14px; margin-bottom: 8px; } #journal .voice { margin-left: auto; }
 #page { overflow: auto; background: var(--sheet); color: var(--sheet-ink); margin: 0 10px 10px; padding: 16px 18px; touch-action: pan-y; }
 #page .k, #page .full { color: var(--blue); }
 #page .bent { color: var(--red); }
@@ -141,6 +142,7 @@ body.touch #toasts { top: 134px; }
 #shadeText small { font-size: 16px; color: var(--soft); }
 @keyframes fade { from { opacity: 0; } }
 @media (max-width: 560px) {
+  #journal header { flex-wrap: wrap; } #tabs { order: 1; flex: 1 0 100%; }
   #plate { grid-template-columns: minmax(0, 1fr); gap: 8px; } .kanji { writing-mode: horizontal-tb; font-size: 78px; }
   #talk { padding: 11px 14px 13px; } #orders { grid-template-columns: minmax(0, 1fr); gap: 5px; } #orders button { padding: 6px 12px; } #task { font-size: 17px; max-width: 60vw; left: 14px; }
   #bclock { font-size: 30px; left: 14px; } #bar, #barText { left: 104px; right: 14px; } #btext { top: 96px; font-size: 18px; }

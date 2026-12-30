@@ -2,6 +2,7 @@
 import { WORDS, NEED, parse, understood, grasp } from './language.js';
 import { GRID, PLACES, heights, roadDist } from './terrain.js';
 import { sfx } from './audio.js';
+import { speak, stop, seconds } from './voice.js';
 
 export const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
@@ -28,30 +29,35 @@ export class UI {
   bind(g) { this.g = g; }
   get known() { return this.g.learn.known; }
 
-  line({ who, jp, en, shino, bent, say }) { // resolves when the player moves on
+  // by: whose voice says the Japanese. sayBy: whose voice says the plain English; the narrator's, unless it is speech.
+  line({ who, jp, en, shino, bent, say, by, sayBy = 'narrator', p }) { // resolves when the player moves on
     this.busy = true; $('talk').hidden = false; $('who').textContent = who; $('choices').replaceChildren(); $('next').hidden = false;
     $('jp').hidden = !jp; if (jp) drawLine($('jp'), jp, en, this.known); $('en').textContent = say || '';
     const clear = jp && understood(jp, this.known);
     $('via').hidden = !shino; $('viaText').textContent = shino || ''; $('bent').hidden = !(bent && shino && clear);
     $('next').focus({ preventScroll: true }); sfx('turn');
-    return new Promise((ok) => { const t0 = performance.now(); this.advance = () => { if (performance.now() - t0 < 180) return; this.advance = null; ok({ clear }); }; });
+    const jpv = jp && { by, text: jp, p }; speak([jpv, shino && { by: 'shino', text: shino, p: this.g.people.shino }, say && { by: sayBy, text: say, p: sayBy === 'narrator' ? null : p }, jp && say && jpv]);
+    return new Promise((ok) => { const t0 = performance.now(); this.advance = () => { if (performance.now() - t0 < 180) return; this.advance = null; stop(); ok({ clear }); }; });
   }
-  choose(who, prompt, options, seconds) { // options: strings, or [jp, en]
+  choose(who, prompt, options, limit, by, p) { // options: strings, or [jp, en]
     this.busy = true; $('talk').hidden = false; $('who').textContent = who; $('via').hidden = $('bent').hidden = true; $('next').hidden = true; this.advance = null;
-    const isLine = Array.isArray(prompt); $('jp').hidden = !isLine; if (isLine) drawLine($('jp'), prompt[0], prompt[1], this.known); $('en').textContent = isLine ? '' : prompt;
+    const isLine = Array.isArray(prompt); $('jp').hidden = !isLine; if (isLine) drawLine($('jp'), prompt[0], prompt[1], this.known); $('en').textContent = isLine ? '' : prompt; speak([isLine ? { by, text: prompt[0], p } : { by: 'narrator', text: prompt }]);
     return new Promise((ok) => {
-      let timer; const done = (i) => { clearTimeout(timer); $('choices').replaceChildren(); this.pick = null; ok(i); };
+      let timer; const done = (i) => { clearTimeout(timer); $('choices').replaceChildren(); this.pick = null; const o = options[i]; if (o) speak([{ by: 'pilot', text: Array.isArray(o) ? o[0] : o, p: this.g.player }], { keep: true }); ok(i); };
       $('choices').replaceChildren(...options.map((o, i) => { const b = el('button'); if (Array.isArray(o)) { const d = el('div', 'jp'); drawLine(d, o[0], o[1], this.known); b.append(d); } else b.textContent = o; b.onclick = () => done(i); return b; }));
       this.pick = (i) => { if (i < options.length) done(i); };
-      if (seconds) timer = setTimeout(() => done(-1), seconds * 1000);
+      if (limit) timer = setTimeout(() => done(-1), limit * 1000);
     });
   }
   hush() { $('talk').hidden = true; this.busy = false; this.advance = null; }
-  caption(who, jp, en, secs = 4.5) { const c = $('caption'); c.replaceChildren(); if (who) c.append(el('b', '', who)); if (jp) { const d = el('span', 'jp'); d.style.justifyContent = 'center'; d.style.color = 'inherit'; drawLine(d, jp, en, this.known); d.querySelectorAll('.k,.full').forEach((n) => (n.style.color = '#ecd592')); d.querySelectorAll('.g,i').forEach((n) => (n.style.color = '#cdbf9f')); c.append(d); } else c.append(en); c.hidden = false; this.capUntil = performance.now() + secs * 1000; }
+  caption(who, jp, en, secs = 4.5, v = { by: 'narrator' }) {
+    const text = jp || en, again = !jp && this.capText === text && performance.now() < this.capHush; this.capText = text; this.capHush = performance.now() + 12000; if (!again) speak([{ ...v, text }]); secs = Math.max(secs, seconds(v.by, text) + 0.6);
+    const c = $('caption'); c.replaceChildren(); if (who) c.append(el('b', '', who)); if (jp) { const d = el('span', 'jp'); d.style.justifyContent = 'center'; d.style.color = 'inherit'; drawLine(d, jp, en, this.known); d.querySelectorAll('.k,.full').forEach((n) => (n.style.color = '#ecd592')); d.querySelectorAll('.g,i').forEach((n) => (n.style.color = '#cdbf9f')); c.append(d); } else c.append(en); c.hidden = false; this.capUntil = performance.now() + secs * 1000;
+  }
   toast(text, glyph, red) { const t = el('div', 'toast' + (red ? ' red' : '')); if (glyph) t.append(el('big', '', glyph)); t.append(el('span', '', text)); $('toasts').append(t); while ($('toasts').children.length > 4) $('toasts').firstChild.remove(); setTimeout(() => t.remove(), 4400); }
-  shade(title, lines, button = 'Continue') {
-    this.busy = true; $('shade').hidden = false; $('shadeText').replaceChildren(el('h2', '', title), ...lines.map((l) => (l.startsWith('~') ? el('small', '', l.slice(1)) : el('p', '', l)))); $('shadeNext').textContent = button; $('shadeNext').hidden = false; $('shadeNext').focus({ preventScroll: true }); sfx('chapter');
-    return new Promise((ok) => { this.shadeDone = () => { this.shadeDone = null; $('shade').hidden = true; this.busy = false; ok(); }; });
+  shade(title, lines, button = 'Continue', read = lines) { // read: what the narrator says, where that differs from the page
+    this.busy = true; $('shade').hidden = false; $('shadeText').replaceChildren(el('h2', '', title), ...lines.map((l) => (l.startsWith('~') ? el('small', '', l.slice(1)) : el('p', '', l)))); $('shadeNext').textContent = button; $('shadeNext').hidden = false; $('shadeNext').focus({ preventScroll: true }); sfx('chapter'); speak(read.map((text) => ({ by: 'narrator', text })));
+    return new Promise((ok) => { this.shadeDone = () => { this.shadeDone = null; stop(); $('shade').hidden = true; this.busy = false; ok(); }; });
   }
 
   // ---- journal

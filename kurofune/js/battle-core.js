@@ -87,7 +87,7 @@ export class Battle {
   break(f) {
     if (f.state === 'rout') return;
     f.state = 'rout';
-    this.say('rout-' + f.id, `${f.name} breaks.`, f.id);
+    this.say('rout-' + f.id, `${f.name} ${f.id === 'mori' ? 'break' : 'breaks'}.`, f.id);
     for (const o of this.units) if (o.side === f.side && o.state !== 'rout' && Math.hypot(o.x - f.x, o.z - f.z) < 60) o.morale -= 9;
   }
   judge() {

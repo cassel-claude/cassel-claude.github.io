@@ -14,6 +14,7 @@ import { UI, $, touch } from './ui.js';
 import { Mesher, INK, solid } from './mesher.js';
 import { noiseRadius } from './stealth.js';
 import { startAudio, tickAudio, sfx } from './audio.js';
+import { bindSwitch, preload, toggle } from './voice.js';
 import { BattleView } from './battle.js';
 import { air as airLight, makeFire, Puffs } from './fx.js';
 
@@ -30,6 +31,7 @@ function bindInput(g) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(k) && g.mode !== 'title') e.preventDefault();
     if (e.repeat) return;
     if (k === 'Escape' || ((k === 'KeyJ' || k === 'Tab' || k === 'KeyM') && g.ui.reading)) { if (g.ui.reading) { g.ui.closeJournal(); return; } }
+    if (k === 'KeyV' && g.mode !== 'title') { g.ui.toast(toggle() ? 'Voices on.' : 'Voices off.'); return; }
     if (g.ui.shadeDone && (k === 'Space' || k === 'KeyE')) { g.ui.shadeDone(); return; }
     if (g.ui.advance && (k === 'Space' || k === 'KeyE')) { e.preventDefault(); g.ui.advance(); return; }
     if (g.ui.pick && /^Digit[1-9]$/.test(k)) { g.ui.pick(+k[5] - 1); return; }
@@ -59,7 +61,7 @@ function padKeys(mode) { // thumb buttons for the current mode
   $('keys').replaceChildren(...k.map(([code, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = code; b.onpointerdown = (e) => { e.preventDefault(); startAudio(); tap.add(code); }; return b; }));
 }
 const SMOKE = new THREE.Color(0.62, 0.6, 0.58);
-const HELP = touch ? 'Left thumb moves; push all the way to run.\nRight thumb looks around.\nCrouch in tall grass to vanish.\nAt sea the left thumb steers and the buttons set sail.' : 'Move: W A S D. Look: mouse (click the view first).\nRun: Shift. Crouch: C. In tall grass, crouching hides you.\nAct: E. Pebble to distract: Q. Straw hat on or off: H.\nJournal: J. Chart: M.\nAt sea: W and S set sail, A and D steer, Space fires the broadside you are looking along, L douses the lanterns.';
+const HELP = touch ? 'Left thumb moves; push all the way to run.\nRight thumb looks around.\nCrouch in tall grass to vanish.\nTurn the voices on or off in the journal.\nAt sea the left thumb steers and the buttons set sail.' : 'Move: W A S D. Look: mouse (click the view first).\nRun: Shift. Crouch: C. In tall grass, crouching hides you.\nAct: E. Pebble to distract: Q. Straw hat on or off: H.\nJournal: J. Chart: M. Voices on or off: V.\nAt sea: W and S set sail, A and D steer, Space fires the broadside you are looking along, L douses the lanterns.';
 
 // ---------------------------------------------------------------- the game
 class Game {
@@ -90,12 +92,12 @@ class Game {
     const lm = new Mesher(5); lm.box(0, 0, 0, 0.5, 0.05, 0.36, INK.plaster).box(0, 0.05, -0.06, 0.34, 0.01, 0.05, INK.lacquer).box(0, 0.05, 0.06, 0.34, 0.01, 0.05, INK.lacquer); const lg = lm.geometry();
     this.leafMeshes = [['shrine', W.P.shrine.x - 3, W.P.shrine.z - 4], ['tea', W.P.tea.x - 5.4, W.P.tea.z + 1.6], ['barracks', W.P.castle.x + 21.5, W.P.castle.z + 16], ['mission', 172, 306.6]].map(([id, x, z]) => { const m = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ vertexColors: true })); m.position.set(x, height(x, z) + 0.9, z); s.add(m); return { id, m }; });
     this.story = new Story(this); this.story.cast(s); this.learn.onLearn = (id) => this.onLearn(id);
-    bindInput(this); padKeys('play'); $('help').textContent = HELP; addEventListener('resize', () => this.resize()); this.resize();
+    bindInput(this); bindSwitch(); padKeys('play'); $('help').textContent = HELP; addEventListener('resize', () => this.resize()); this.resize();
     const old = store.get(); this.old = old?.S && old.S.stage !== 'storm' ? old : null; $('resume').hidden = !this.old; $('start').textContent = this.old ? 'Start again' : 'Begin'; $('load').textContent = '';
     $('start').onclick = () => { startAudio(); this.begin(); }; $('resume').onclick = () => { startAudio(); this.resume(); };
     let last = performance.now(), took = []; const loop = (t) => { const raw = (t - last) / 1000; last = t; const dt = Math.min(raw, 0.05); if (!this.manual) { this.step(dt); this.render(dt); }
       took.push(raw * 1000); if (took.length === 50) { const ms = took.sort((a, b) => a - b)[25]; took = []; if (ms > 26 && !this.manual && document.visibilityState === 'visible') this.ease(); } requestAnimationFrame(loop); };
-    requestAnimationFrame(loop); this.ready = true;
+    requestAnimationFrame(loop); this.ready = true; preload();
   }
   // Too slow: give up one thing at a time, least missed first. The typical frame decides, so one hitch while loading costs nothing.
   ease() {

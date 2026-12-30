@@ -5,6 +5,7 @@ import { Person, Guard } from './people.js';
 import { P, PIERS, zones } from './world.js';
 import { CHATTER, HAILS, LEAVES, WORDS, understood, wordsIn } from './language.js';
 import { sfx } from './audio.js';
+import { speaking } from './voice.js';
 
 const c = P.castle, v = P.village, m = P.mission, w = P.camp;
 export const LETTER_A = ['{yama} de {matsu}. {teppo} no oto o {kiku:kiitara}, {nishi} o {uragiru}.', 'I will wait on the mountain. When I hear the guns, I will betray the west.'];
@@ -78,9 +79,9 @@ export class Story {
     const g = this.g, p = g.people[id], who = p ? p.name : id, S = this.S, via = S.shino === 'gone' ? undefined : shino;
     if (p) p.talking = true;
     S.log.push({ who, jp, en, shino: via, bent: !!bent && !!via }); if (S.log.length > 60) S.log.shift();
-    await g.ui.line({ who, jp, en, shino: via, bent }); if (p) p.talking = false; g.learn.hear(jp); this.review();
+    await g.ui.line({ who, jp, en, shino: via, bent, by: id, p }); if (p) p.talking = false; g.learn.hear(jp); this.review();
   }
-  async say(id, text) { const p = this.g.people[id]; if (p) p.talking = true; await this.g.ui.line({ who: p ? p.name : id, say: text }); if (p) p.talking = false; }
+  async say(id, text) { const p = this.g.people[id]; if (p) p.talking = true; await this.g.ui.line({ who: p ? p.name : id, say: text, sayBy: id, p }); if (p) p.talking = false; }
   ask(who, text, opts) { return this.g.ui.choose(who, text, opts); }
   review() { // did a newly learned word expose an old lie?
     const S = this.S; if (S.caught || S.shino === 'gone') return;
@@ -135,7 +136,7 @@ export class Story {
     const S = this.S;
     if (!S.taught) {
       await this.g.ui.line({ who: 'O-Tane', say: 'She looks you over, laughs, and points past the boats.' });
-      for (const [jp, say, id] of [['{umi}.', 'She sweeps her arm along the horizon.', 'umi'], ['{fune}.', 'She slaps the side of a boat.', 'fune'], ['{mizu}.', 'She pours from a jar and makes you drink.', 'mizu'], ['{sakana}.', 'She holds one up by the tail.', 'sakana'], ['{hito}.', 'She jabs a finger into your chest, then her own.', 'hito'], ['{kaze}.', 'She blows in your face and points at the sky.', 'kaze']]) { await this.g.ui.line({ who: 'O-Tane', jp, en: null, say }); this.g.learn.teach([id]); }
+      for (const [jp, say, id] of [['{umi}.', 'She sweeps her arm along the horizon.', 'umi'], ['{fune}.', 'She slaps the side of a boat.', 'fune'], ['{mizu}.', 'She pours from a jar and makes you drink.', 'mizu'], ['{sakana}.', 'She holds one up by the tail.', 'sakana'], ['{hito}.', 'She jabs a finger into your chest, then her own.', 'hito'], ['{kaze}.', 'She blows in your face and points at the sky.', 'kaze']]) { await this.g.ui.line({ who: 'O-Tane', jp, en: null, say, by: 'tane', p: this.g.people.tane }); this.g.learn.teach([id]); }
       S.taught = true;
       await this.speak('tane', '{nanban} no {hito} mo, {mizu} o nomu ne.', 'So foreigners drink water too.');
       await this.g.ui.line({ who: 'O-Tane', say: 'She pushes a straw hat and a rain cape at you. Your height she cannot fix. Your hair she can hide.' });
@@ -161,7 +162,7 @@ export class Story {
   takeA() { const g = this.g; this.S.intel.A = true; sfx('learn'); g.ui.toast('The letter is yours. It is in your journal.', '\u6587'); this.stage(this.S.shino === 'gone' ? 'report' : 'letter'); g.disturb(c.x - 24, c.z - 24, 0); }
   async showLetter() {
     const S = this.S, clear = understood(LETTER_A[0], this.g.learn.known); S.shown = true;
-    await this.g.ui.line({ who: 'The letter', jp: LETTER_A[0], en: LETTER_A[1] });
+    await this.g.ui.line({ who: 'The letter', jp: LETTER_A[0], en: LETTER_A[1], by: 'letter' });
     await this.g.ui.line({ who: 'Shino', say: 'She reads it twice. It is a short letter to read twice.' });
     if (S.shino === 'true') { // you have already had this out with her
       await this.say('shino', 'It says: I will wait on the mountain. When I hear the guns, I will betray the west. It is signed Hideaki. That is Kobayakawa Hideaki, with fifteen thousand men, and he is eighteen years old.');
@@ -177,8 +178,8 @@ export class Story {
   async confront() {
     const S = this.S; S.caught = true;
     const l = S.log.find((k) => k.bent && understood(k.jp, this.g.learn.known));
-    if (l && !(S.lieA && understood(LETTER_A[0], this.g.learn.known))) await this.g.ui.line({ who: 'You', say: `\u201c${l.en}\u201d That is what ${l.who.split(',')[0]} said. It is not what you told me.` });
-    else await this.g.ui.line({ who: 'You', say: 'That was no rice account.' });
+    if (l && !(S.lieA && understood(LETTER_A[0], this.g.learn.known))) await this.g.ui.line({ who: 'You', say: `\u201c${l.en}\u201d That is what ${l.who.split(',')[0]} said. It is not what you told me.`, sayBy: 'pilot', p: this.g.player });
+    else await this.g.ui.line({ who: 'You', say: 'That was no rice account.', sayBy: 'pilot', p: this.g.player });
     await this.say('shino', 'No.');
     await this.say('shino', 'I served Hosokawa Gracia. In the seventh month Ishida\u2019s men came to her house in Osaka to take her hostage. She would not be taken, and her faith forbade her own hand, so her steward did it, and burned the house. I was sent out with the letters.');
     await this.say('shino', 'So I have no love for Ishida. But Konishi Yukinaga stands beside him, and Konishi shelters our churches in Higo. If the hill turns, the line breaks where Konishi is standing.');
@@ -236,7 +237,8 @@ export class Story {
     const kon = r.who === 'east' ? (S.promise ? 'You keep your word and ask for Konishi\u2019s life. You are heard politely and refused. He is beheaded at Kyoto beside Ishida, having told them that a Christian does not open his own belly.' : 'Konishi Yukinaga is beheaded at Kyoto beside Ishida. As a Christian he would not take his own life.') : 'Konishi Yukinaga rides home to Higo, and the bells there ring for a week.';
     const sh = { with: S.caught ? 'You never asked Shino about the things she changed. She never offers.' : 'Shino tells you she is glad it is over. You believe her. You have always believed her.', true: 'Shino tells you all of it, exactly as it was said. You do not enjoy it.', gone: 'You hear once, years later, of a woman in Nagasaki who will translate anything for anyone, at a price.' }[S.shino];
     const home = r.who === 'east' ? 'Ieyasu gives you two swords and a house, and tells you, quite kindly, that you may never leave.' : 'You find the Zeevalk where you left it. The wind is from the north. For once nobody is telling you what anyone said.';
-    await this.g.ui.shade(T, [body, kon, sh, home, `~You learned ${this.g.learn.known.size} of ${Object.keys(WORDS).length} words and turned ${r.turned} of 3 lords.`, '~The real pilot was William Adams of Gillingham, who reached Bungo, more dead than alive, in April 1600. The Jesuits did call him a pirate, Ieyasu did keep him, and he died at Hirado in 1620 without seeing England again.'], 'Return to the bay');
+    const told = body.replace(/^It is over by .*?\. /, 'It is over. ').replace(/^By .*? (?=Ieyasu)/, ''); // no recording knows the hour
+    await this.g.ui.shade(T, [body, kon, sh, home, `~You learned ${this.g.learn.known.size} of ${Object.keys(WORDS).length} words and turned ${r.turned} of 3 lords.`, '~The real pilot was William Adams of Gillingham, who reached Bungo, more dead than alive, in April 1600. The Jesuits did call him a pirate, Ieyasu did keep him, and he died at Hirado in 1620 without seeing England again.'], 'Return to the bay', [told, kon, sh, home]);
     S.stage = 'free'; S.done = r; this.g.leaveBattle(); this.stage('free');
   }
 
@@ -247,20 +249,25 @@ export class Story {
     // the captains only talk freely when they think they are alone
     if (S.stage === 'bay' && !S.intel.C) {
       const d = Math.hypot(p.x - w.x, p.z - w.z + 3), calm = this.capA.state === 'patrol' && this.capB.state === 'patrol' && g.wanted <= 0;
-      if (d < 15 && calm) { this.campAt -= dt; if (this.campAt <= 0) { const i = this.campI ?? 0, l = CAMP_TALK[i]; g.ui.caption(l[0], l[1], l[2], 5); S.log.push({ who: l[0] + ', watch camp', jp: l[1], en: l[2] }); g.learn.hear(l[1]); this.campI = i + 1; this.campAt = 5.4; if (this.campI === CAMP_TALK.length) { S.intel.C = true; sfx('learn'); g.ui.toast(understood(KEY_C, g.learn.known) ? 'Wakizaka will turn. You have the third secret.' : 'You heard it, but not all of it made sense. Learn more words.', '\u8033'); g.save(); } } return; }
+      if (d < 15 && calm) { this.campAt -= dt; if (this.campAt <= 0) { const i = this.campI ?? 0, l = CAMP_TALK[i]; g.ui.caption(l[0], l[1], l[2], 5, this.heard(i % 2 ? this.capB : this.capA, i % 2 ? 'captain2' : 'captain1')); S.log.push({ who: l[0] + ', watch camp', jp: l[1], en: l[2] }); g.learn.hear(l[1]); this.campI = i + 1; this.campAt = 5.4; if (this.campI === CAMP_TALK.length) { S.intel.C = true; sfx('learn'); g.ui.toast(understood(KEY_C, g.learn.known) ? 'Wakizaka will turn. You have the third secret.' : 'You heard it, but not all of it made sense. Learn more words.', '\u8033'); g.save(); } } return; }
       this.campI = 0; this.campAt = 1.2;
     }
-    this.talkClock -= dt; if (this.talkClock > 0 || g.wanted > 0) return;
+    this.talkClock -= dt; if (this.talkClock > 0 || g.wanted > 0 || speaking()) return;
     let best, bd = 11;
     for (const q of Object.values(g.people)) if (q.folk) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = ['village', q]; } }
     for (const q of g.guards) if (q.state === 'patrol' && q.sus < 0.3 && !q.sitter) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd + 2) { bd = d; best = ['guard', q]; } }
     if (!best) { this.talkClock = 0.6; return; }
     const pool = CHATTER[best[0]], useful = pool.filter((l) => wordsIn(l[0]).some((i) => !g.learn.known.has(i))), l = (useful.length ? useful : pool)[Math.floor(Math.random() * (useful.length || pool.length))];
-    g.ui.caption(best[1].name, l[0], l[1]); best[1].talking = true; setTimeout(() => (best[1].talking = false), 2400); g.learn.hear(l[0]); this.review(); this.talkClock = 6;
+    const q = best[1]; q.talking = true; g.ui.caption(q.name, l[0], l[1], 4.5, this.heard(q, q.guard ? this.watch(q) : q.kind)); setTimeout(() => { if (!speaking()) q.talking = false; }, 2400); g.learn.hear(l[0]); this.review(); this.talkClock = 6;
+  }
+  watch(k) { return this.g.guards.indexOf(k) % 2 ? 'watchman2' : 'watchman1'; }
+  heard(q, by) { // from where he stands: quieter further off, and to the side he is on
+    const { player: p, yaw } = this.g, dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 1;
+    return { by, p: q, gain: Math.min(1, Math.max(0.35, 1.2 - d / 15)), pan: ((dz * Math.sin(yaw) - dx * Math.cos(yaw)) / d) * 0.6 };
   }
   async hail(guard) { // language as a hiding place
     const g = this.g, h = HAILS[Math.floor(Math.random() * HAILS.length)], order = h.a.map((_, i) => i).sort(() => Math.random() - 0.5);
-    g.freeze = true; sfx('hail'); const i = await g.ui.choose('Watchman', h.q, order.map((k) => [h.a[k][0], h.a[k][1]]), 14); g.ui.hush(); g.freeze = false; g.learn.hear(h.q[0]);
+    g.freeze = true; sfx('hail'); const i = await g.ui.choose('Watchman', h.q, order.map((k) => [h.a[k][0], h.a[k][1]]), 14, this.watch(guard), guard); g.ui.hush(); g.freeze = false; g.learn.hear(h.q[0]);
     if (i >= 0 && h.a[order[i]][2]) { guard.sus = 0; guard.state = 'patrol'; g.player.passUntil = g.time + 40; g.guards.forEach((k) => { if (k.zone === guard.zone && k.state !== 'chase') k.sus = 0; }); g.ui.toast('He waves you on. You have a little time.', '\u901a'); }
     else { g.ui.toast(i < 0 ? 'You said nothing. That was an answer.' : 'That was the wrong thing to say.', '\u5426', true); guard.raise(g); }
   }

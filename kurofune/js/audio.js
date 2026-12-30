@@ -1,15 +1,18 @@
-// All sound is synthesised: surf, wind, plucked strings on a Japanese scale, drums, guns.
-let ac, master, sea, windG, music = 0, nextNote = 0, step = 0;
+// Everything but the voices is synthesised: surf, wind, plucked strings on a Japanese scale, drums, guns.
+let ac, master, voices, sea, windG, music = 0, nextNote = 0, step = 0;
 const IN = [0, 1, 5, 7, 8, 12, 13, 17]; // the "in" scale: semitones above the root
 export function startAudio() {
   if (ac) { ac.resume(); return; }
   const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-  ac = new C(); master = ac.createGain(); master.gain.value = 0.55; master.connect(ac.destination);
+  ac = new C(); master = ac.createGain(); master.gain.value = 0.55; master.connect(ac.destination); voices = ac.createGain(); voices.connect(ac.destination);
   const buf = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = buf.getChannelData(0); let b = 0;
   for (let i = 0; i < d.length; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.2; }
   const bed = (f, type) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; const q = ac.createBiquadFilter(); q.type = type; q.frequency.value = f; const g = ac.createGain(); g.gain.value = 0; s.connect(q).connect(g).connect(master); s.start(); return g; };
   sea = bed(420, 'lowpass'); windG = bed(900, 'bandpass');
 }
+// The voices have their own way out, and the rest of the world drops back while someone is speaking.
+export const voiceOut = () => (ac && ac.state === 'running' ? { ac, out: voices } : null);
+export function duck(yes) { if (ac) master.gain.setTargetAtTime(yes ? 0.3 : 0.55, ac.currentTime, yes ? 0.08 : 0.35); }
 const env = (g, t, a, peak, d) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
 function pluck(semi, t, vol = 0.16) {
   const f = 146.8 * Math.pow(2, semi / 12);

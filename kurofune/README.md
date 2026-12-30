@@ -8,7 +8,7 @@ Play locally: `python3 -m http.server` from the repository root, then open `/kur
 
 1. **Landfall.** Sail a half-wrecked Dutch ship through a storm to a fire on the shore.
 2. **Words.** 44 Japanese words, learned by listening, by being shown, or from loose dictionary leaves. Lines you hear redraw as you learn, including old ones in the journal.
-3. **The interpreter.** Shino translates for you, and not always truthfully. You can only catch her by learning enough to read the original.
+3. **The interpreter.** Everyone speaks aloud, the Japanese in Japanese. Shino translates for you, and not always truthfully. You can only catch her by learning enough to read the original.
 4. **Secrets.** A castle, a mission island and a watch camp each hold one. Hide in tall grass, go at night, wear the straw hat, and answer when a watchman hails you.
 5. **Sekigahara.** Each secret you hand over becomes one order in the battle. Without them the east loses.
 
@@ -30,9 +30,13 @@ The setting follows the history of William Adams, the English pilot who reached 
 | `js/fx.js` | Smoke, spray, dust and fire |
 | `js/main.js` | Main loop, input, camera |
 | `js/ui.js`, `js/audio.js`, `js/battle.js` | Interface, synthesised sound, battle view |
+| `js/voice.js`, `voice/` | Playing the spoken lines; the 300 recordings, five MP3 files and an index of where each line starts |
+| `tools/record.py`, `tests/script.mjs` | Making the recordings; the list of every spoken line, found by playing all branches of the story |
 | `tex/` | Surfaces, leaves and skins, and `folk.js`: every character's mesh and skeleton |
 
 `{word}` in a Japanese line marks a learnable word; `{kuru:kita}` shows an inflected form of one.
+
+A recording is filed under who speaks and the exact words. After changing a spoken line, the tests name the ones to record again with `tools/record.py`.
 
 If frames take too long, the game gives up sharpness, reflections, shadow detail and grass in steps (`ease()` in `js/main.js`).
 

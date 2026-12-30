@@ -9,6 +9,7 @@ import { Puffs } from './fx.js';
 import { clamp, damp, fbm, lerp, rng, smooth } from './util.js';
 import { $, touch } from './ui.js';
 import { sfx } from './audio.js';
+import { speak } from './voice.js';
 
 const hill = (x, z, a, b, r, h) => h * Math.pow(smooth(r, 0, Math.hypot(x - a, z - b)), 1.3);
 const ground = (x, z) => 1.5 + fbm(x * 0.02 + 20, z * 0.02 + 8, 3) * 3 + hill(x, z, -122, -84, 52, 15) + hill(x, z, -110, 6, 48, 9) + hill(x, z, -118, 58, 44, 10) + hill(x, z, -74, 134, 62, 30) + hill(x, z, 186, 104, 88, 36) + hill(x, z, 92, 2, 48, 9)
@@ -71,7 +72,7 @@ export class BattleView {
   update(dt, w, h) {
     const b = this.core; this.time += dt; if (!b.result) { let left = dt * 2.7; while (left > 0) { b.step(Math.min(left, 0.25)); left -= 0.25; } } else if (!this.over) this.over = this.time;
     const fog = smooth(START + 55, START + 14, b.t); this.mist = fog; this.clk.value = this.time;
-    if (b.log.length > this.shown) { const l = b.log[(this.shown = b.log.length) - 1]; $('btext').textContent = l.text; this.tint(); if (l.focus) { const u = b.u(l.focus); this.aim.set(u.x * 0.8, 5, u.z * 0.8); this.aimTill = this.time + 7; } if (/start|turn|A|mori|kwest/.test(l.id)) sfx('alarm'); }
+    if (b.log.length > this.shown) { const l = b.log[(this.shown = b.log.length) - 1]; $('btext').textContent = l.text; speak([{ by: 'narrator', text: l.text }], { wait: true }); this.tint(); if (l.focus) { const u = b.u(l.focus); this.aim.set(u.x * 0.8, 5, u.z * 0.8); this.aimTill = this.time + 7; } if (/start|turn|A|mori|kwest/.test(l.id)) sfx('alarm'); }
     if (this.time > (this.aimTill || 0)) this.aim.set(-24, 4, 12); this.focus.lerp(this.aim, 1 - Math.exp(-1.6 * dt));
     if (this.time - this.touched > 6) this.yaw += dt * 0.012;
     const fight = b.units.some((u) => u.contact && u.state === 'fight'); if (fight && Math.random() < dt * 1.6) sfx('guns');
