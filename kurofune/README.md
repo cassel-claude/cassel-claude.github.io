@@ -22,13 +22,18 @@ The setting follows the history of William Adams, the English pilot who reached 
 | `js/story.js` | Cast, stages, scenes, endings |
 | `js/battle-core.js` | The battle simulation, no rendering |
 | `js/stealth.js` | What a watchman can see and hear |
-| `js/terrain.js`, `js/world.js` | The bay, buildings, sky, sea, collision |
-| `js/people.js`, `js/ships.js` | Characters, watchmen, sailing, patrol boats |
-| `js/main.js` | Main loop, input, camera, the print-style render pass |
+| `js/gfx.js` | Textures, materials, and the picture: ambient shadow, haze, sun shafts, bloom, film response |
+| `js/sky.js`, `js/sea.js` | Hour of day, clouds and sky light; waves, reflections, foam and wakes |
+| `js/terrain.js`, `js/land.js` | The bay's shape; its ground, grass, trees and rocks |
+| `js/mesher.js`, `js/world.js`, `js/ships.js` | Building models from code; the buildings and collision; ships, sailing, patrol boats |
+| `js/people.js` | Characters, their movement, watchmen |
+| `js/fx.js` | Smoke, spray, dust and fire |
+| `js/main.js` | Main loop, input, camera |
 | `js/ui.js`, `js/audio.js`, `js/battle.js` | Interface, synthesised sound, battle view |
+| `tex/` | Surfaces, leaves and skins, and `folk.bin`: every character's mesh and skeleton |
 
 `{word}` in a Japanese line marks a learnable word; `{kuru:kita}` shows an inflected form of one.
 
-Tests: `node --test kurofune/tests/*.mjs`. Add `?debug` to the address to get the running game as `window.game`.
+Tests: `node --test kurofune/tests/*.mjs`. Add `?debug` to the address to get the running game as `window.game`, and `?touch` to force the touch controls and the lighter picture phones get.
 
-Three.js r170 is vendored under the MIT licence. Font credits are in `fonts/credits.txt`.
+Three.js r170 is vendored under the MIT licence. Sources and licences for everything borrowed are in [`CREDITS.md`](CREDITS.md).

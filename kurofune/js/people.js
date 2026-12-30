@@ -1,76 +1,76 @@
 // Everyone on foot: how they look, how they move, and how watchmen think.
+// Bodies start from the public-domain MakeHuman figure; every costume is original, cut and draped offline (see CREDITS.md).
 import * as THREE from '../vendor/three.module.min.js';
-import { Mesher, INK, solid, twoSided } from './mesher.js';
 import { angDiff, clamp, damp, lerp, rng } from './util.js';
 import { clearView, groundAt, inZone, inCover, resolve } from './world.js';
 import { noticeRate } from './stealth.js';
+import { TEX, bumpGLSL, bytes, layers, touch } from './gfx.js';
 
-const LOOKS = {
-  pilot: { robe: 0x2f4a63, legs: 0x6a4a34, skin: INK.skinPale, hair: 0x8a5a2e, beard: 1, west: 1, collar: 1, size: 1.06 },
-  shino: { robe: 0x6d3f63, legs: 0x4c2c48, sash: INK.goldPale, long: 1, skirt: 1, cross: 1, size: 0.93 },
-  headman: { robe: 0x4d5a4a, legs: 0x3a3f38, topknot: 1, white: 1, size: 0.95 }, widow: { robe: 0x39566f, legs: 0x2c4054, skirt: 1, scarf: 0xe5dcc6, size: 0.88 },
-  fisher: { robe: 0x3c6076, legs: INK.skin, kasa: 1 }, farmer: { robe: 0x8a6d4a, legs: 0x5d4b38, band: 1 }, wife: { robe: 0x9a4f3f, legs: 0x73392e, skirt: 1, scarf: 0xd9cfb6, size: 0.92 },
-  merchant: { robe: 0x3a3532, legs: 0x26221f, sash: 0x8c6a3a, topknot: 1, coat: 0x5b5148 }, padre: { robe: 0x211d1f, legs: 0x211d1f, skirt: 1, cross: 1, skin: INK.skinPale, beard: 1, hair: 0x5b4a3c, west: 1, cape: 0x211d1f },
-  guard: { robe: 0x2b3a4a, legs: 0x2a2624, armour: INK.azurite, jingasa: 1, spear: 1 }, camp: { robe: 0x4a2b26, legs: 0x2a2624, armour: 0x8d3222, jingasa: 1, spear: 1 },
-  captain: { robe: 0x3b2a2a, legs: 0x231f1e, armour: 0x6e2a1e, helmet: 1, sword: 1, size: 1.04 }, isle: { robe: 0x504a3e, legs: 0x33302a, armour: 0x4a4f4a, jingasa: 1, spear: 1 },
-};
-const shared = {};
-function parts(kind) {
-  if (shared[kind]) return shared[kind];
-  const o = LOOKS[kind], skin = o.skin || INK.skin, hair = o.white ? 0xb9b4aa : o.hair || INK.hair;
-  const b = new Mesher(kind.length * 7 + 1); b.vary = 0.04;
-  if (o.skirt) b.cyl(0, 0.06, 0, 0.3, 0.2, 0.86, 8, o.robe);
-  else b.box(0, 0.72, 0, 0.4, 0.26, 0.27, o.west ? o.legs : o.robe, 0.95);
-  b.box(0, 0.9, 0, 0.42, 0.56, 0.26, o.robe, 1.12, 1).box(0, 0.88, 0, 0.45, 0.11, 0.3, o.sash || (o.west ? 0x3a2a20 : INK.timberDark));
-  if (!o.west) b.at(0, 1.1, 0.135, 0, () => b.box(0.05, 0, 0, 0.05, 0.36, 0.02, INK.goldPale), 0, 0.35);
-  if (o.collar) b.box(0, 1.42, 0, 0.36, 0.06, 0.32, INK.plaster);
-  if (o.coat) b.box(0, 0.62, -0.03, 0.52, 0.82, 0.27, o.coat, 1.02);
-  if (o.cape) b.box(0, 0.5, -0.13, 0.52, 0.92, 0.1, o.cape, 0.85);
-  if (o.armour) { b.box(0, 0.92, 0, 0.48, 0.48, 0.34, o.armour, 1.04); for (const s of [-1, 0, 1]) b.box(s * 0.16, 0.66, 0.1, 0.14, 0.26, 0.16, o.armour, 0.9); b.box(0, 1.1, 0.172, 0.13, 0.13, 0.02, INK.gold); for (const s of [-1, 1]) b.box(s * 0.31, 1.16, 0, 0.15, 0.28, 0.27, o.armour, 0.85); }
-  b.cyl(0, 1.44, 0, 0.075, 0.07, 0.1, 6, skin).blob(0, 1.65, 0, 0.158, skin, 1.16, 0.03);
-  b.box(0, 1.62, 0.15, 0.035, 0.06, 0.05, skin); for (const s of [-1, 1]) b.box(s * 0.06, 1.67, 0.148, 0.045, 0.02, 0.02, INK.hair);
-  if (o.beard) b.blob(0, 1.555, 0.07, 0.12, hair, 0.85, 0.12);
-  if (!o.helmet && !o.jingasa) b.blob(0, 1.73, -0.035, 0.165, o.scarf || hair, 0.78, 0.05);
-  if (o.long) b.box(0, 0.95, -0.15, 0.24, 0.78, 0.07, hair, 1.1, 1);
-  if (o.topknot) b.at(0, 1.87, -0.06, 0, () => b.box(0, 0, 0, 0.06, 0.07, 0.17, hair), -0.3);
-  if (o.band) b.box(0, 1.71, 0, 0.33, 0.045, 0.33, INK.plaster);
-  if (o.cross) b.box(0, 1.17, 0.15, 0.02, 0.13, 0.02, INK.gold).box(0, 1.23, 0.15, 0.075, 0.02, 0.02, INK.gold);
-  if (o.kasa) b.cyl(0, 1.74, 0, 0.42, 0, 0.2, 10, INK.straw);
-  if (o.jingasa) b.cyl(0, 1.73, 0, 0.36, 0.03, 0.19, 10, INK.lacquer).box(0, 1.79, 0.235, 0.08, 0.07, 0.02, INK.gold);
-  if (o.helmet) { b.blob(0, 1.75, 0, 0.2, INK.lacquer, 0.85, 0.02).cyl(0, 1.56, -0.03, 0.29, 0.2, 0.17, 9, o.armour); for (const s of [-1, 1]) b.at(s * 0.07, 1.85, 0.17, 0, () => b.box(0, 0, 0, 0.045, 0.32, 0.02, INK.gold, 0.3), 0, -s * 0.55); }
-  if (o.sword) b.at(-0.25, 0.9, -0.04, 0, () => b.box(0, 0, -0.18, 0.045, 0.055, 0.95, INK.lacquer).box(0, 0, 0.38, 0.04, 0.05, 0.24, INK.goldPale), 0.25);
-  const leg = new Mesher(3); leg.vary = 0.03;
-  if (o.west) leg.box(0, -0.42, 0, 0.17, 0.44, 0.19, o.legs, 1.1).box(0, -0.72, 0, 0.12, 0.32, 0.13, INK.plaster).box(0, -0.8, 0.04, 0.13, 0.1, 0.25, INK.lacquer);
-  else leg.box(0, -0.72, 0, 0.13, 0.74, 0.15, o.legs, 1.15).box(0, -0.8, 0.04, 0.12, 0.08, 0.23, INK.straw);
-  const arm = new Mesher(4); arm.vary = 0.03;
-  arm.box(0, -0.34, 0, o.west ? 0.12 : 0.17, 0.38, o.west ? 0.13 : 0.19, o.coat || o.robe, 0.85).box(0, -0.56, 0, 0.085, 0.24, 0.09, skin);
-  const prop = new Mesher(5);
-  if (o.spear) prop.cyl(0, -1.15, 0.05, 0.022, 0.022, 2.5, 5, INK.timber).cyl(0, 1.35, 0.05, 0.04, 0, 0.3, 4, 0xcfd3d4);
-  return (shared[kind] = { body: b.geometry(), leg: leg.geometry(), arm: arm.geometry(), prop: o.spear ? prop.geometry() : null, size: o.size || 1, skirt: o.skirt });
+// ---------------------------------------------------------------- the wardrobe file
+const FOLK = { kinds: {} }, SKINS = ['cauc', 'youngm', 'oldm', 'youngf', 'oldf', 'short', 'strand', 'bits'];
+let flesh;
+export async function loadFolk() {
+  const [b, tex] = await Promise.all([bytes('tex/folk.bin'), layers(SKINS.map((n) => 'p_' + n), touch ? 512 : 1024, true)]);
+  const n = new Uint32Array(b, 4, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))), o = 8 + n; Object.assign(FOLK, { bones: h.bones, parent: h.parent });
+  for (const [k, d] of Object.entries(h.kinds)) {
+    const v = d.n, p = new Int16Array(b, o + d.p, v * 4), q = new Int8Array(b, o + d.nn, v * 4), t = new Int16Array(b, o + d.u, v * 2), P = new Float32Array(v * 3), N = new Float32Array(v * 3), U = new Float32Array(v * 2), L = new Float32Array(v);
+    for (let i = 0; i < v; i++) { for (let j = 0; j < 3; j++) { P[i * 3 + j] = p[i * 4 + j] / 1e4; N[i * 3 + j] = q[i * 4 + j] / 127; } U[i * 2] = t[i * 2] / 2048; U[i * 2 + 1] = t[i * 2 + 1] / 2048; L[i] = p[i * 4 + 3]; }
+    const g = new THREE.BufferGeometry(), a = (name, arr, size, norm) => g.setAttribute(name, new THREE.BufferAttribute(arr, size, norm)); a('position', P, 3); a('normal', N, 3); a('uv', U, 2); a('layer', L, 1); a('tint', new Uint8Array(b, o + d.c, v * 4), 4, true); a('skinIndex', new Uint8Array(b, o + d.si, v * 4), 4); a('skinWeight', new Uint8Array(b, o + d.sw, v * 4), 4, true); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, o + d.f, d.t * 3), 1));
+    const J = d.J, r = J[0], len = (x, y) => Math.hypot(J[x][1] - J[y][1], J[x][2] - J[y][2]); FOLK.kinds[k] = { g, J, top: d.top, inv: J.map((j) => new THREE.Matrix4().makeTranslation(-j[0], -j[1], -j[2])), thigh: len(13, 15), calf: len(15, 17), a0: Math.atan2(J[15][2] - J[13][2], J[13][1] - J[15][1]), b0: Math.atan2(J[17][2] - J[15][2], J[15][1] - J[17][1]), r };
+  }
+  flesh = dress(tex);
 }
+function dress(tex) { // skin, cloth, hair, lacquer and eyes in one material
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: true });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { sC: { value: TEX.surfC }, sN: { value: TEX.surfN }, pC: { value: tex } });
+    s.vertexShader = 'attribute float layer;attribute vec4 tint;varying vec2 vT;varying float vL;varying vec4 vK;varying vec3 vRp,vRn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvT=uv;vL=layer;vK=vec4(tint.rgb*tint.rgb*2.,tint.a);vRp=position;vRn=normal;');
+    s.fragmentShader = `uniform highp sampler2DArray sC,sN,pC;varying vec2 vT;varying float vL;varying vec4 vK;varying vec3 vRp,vRn;${bumpGLSL}float isSkin,isCloth,shine;vec2 sT;vec3 tn;\n` + s.fragmentShader
+      .replace('#include <color_fragment>', `float L=floor(vL+.5);bool body=L>19.5;vec3 an=abs(vRn);vec2 pr=an.y>max(an.x,an.z)?vRp.xz:an.x>an.z?vRp.zy:vRp.xy;bool wrap=L==9.||L==10.||L==0.||L==14.;sT=wrap?pr*(L==10.?1.6:5.):vT;float sl=body?0.:L;vec2 gx=dFdx(wrap?vRp.xy+vRp.zx:vT)*(wrap?5.:1.),gy=dFdy(wrap?vRp.xy+vRp.zx:vT)*(wrap?5.:1.);
+        vec3 tc=textureGrad(sC,vec3(sT,sl),gx,gy).rgb;tn=textureGrad(sN,vec3(sT,sl),gx,gy).rgb;vec4 pc=texture(pC,vec3(vT,body?L-20.:0.));isSkin=step(19.5,L)*step(L,24.5);isCloth=step(8.5,L)*step(L,10.5);shine=L<.5?.42:1.;
+        if(!body)diffuseColor.rgb=vK.rgb*min(tc*4.1,vec3(2.5));else if(L<24.5){float g=dot(pc.rgb,vec3(.4,.5,.1));diffuseColor.rgb=mix(vec3(g),pc.rgb,.74)*vK.rgb*vec3(.80,.80,.79);}else if(L<25.5){diffuseColor.rgb=pc.rgb*vK.rgb*1.5;}else if(L<26.5){diffuseColor.rgb=vK.rgb*(.35+pc.r*3.2);}else diffuseColor.rgb=pc.rgb*vK.rgb;
+        if(L>24.5&&L!=26.){float a=pc.a;diffuseColor.a=clamp((a-.4)/max(fwidth(a),.001)+.5,0.,1.);if(diffuseColor.a<.1)discard;}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=body?(L<24.5?.52:L<26.5?.42:.12):L<.5?.38:clamp(tn.b,.45,1.);')
+      .replace('#include <normal_fragment_maps>', 'if(!body&&L>.5)normal=bump(normal,-vViewPosition,sT,(tn.xy*2.-1.)*.55);')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\nfloat ao=mix(1.,vK.a,.8);float nv=1.-abs(dot(normal,normalize(vViewPosition)));reflectedLight.indirectDiffuse*=ao*(1.+isCloth*nv*nv*.7);reflectedLight.indirectSpecular*=ao*ao*(isCloth>.5?.3:1.);reflectedLight.directSpecular*=ao;reflectedLight.directDiffuse*=mix(.45,1.,ao);
+        #if NUM_DIR_LIGHTS>0
+        if(isSkin>.5){float w=dot(normal,directionalLights[0].direction);reflectedLight.directDiffuse+=diffuseColor.rgb*directLight.color*vec3(.075,.03,.018)*smoothstep(-.35,.1,w)*smoothstep(.55,.05,w)*ao;}
+        #endif`);
+  };
+  return m;
+}
+function clothe(kind, bones) { const k = FOLK.kinds[kind], m = new THREE.SkinnedMesh(k.g, flesh); m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.75); m.bind(new THREE.Skeleton(bones, k.inv), new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; m.layers.set(1); return m; }
 
+// ---------------------------------------------------------------- movement
+const LONG = { shino: 1, widow: 1, wife: 1, padre: 1, merchant: 0.8, headman: 0.7 }, FOLD = { shino: 1, widow: 1, wife: 0.8, padre: 1, headman: 1, merchant: 0.5 }, ARMED = { guard: 1, camp: 1, isle: 1 };
 export class Person {
   constructor(kind, x, z, ry = 0) {
-    this.kind = kind; this.x = x; this.z = z; this.ry = ry; this.speed = 0; this.phase = Math.random() * 6; this.crouch = 0; this.down = 0; this.swim = 0;
-    const p = parts(kind), g = (this.group = new THREE.Group());
-    this.body = new THREE.Group(); g.add(this.body); g.scale.setScalar(p.size);
-    const m = (geo, par, X, Y) => { const k = new THREE.Mesh(geo, solid); k.castShadow = true; k.position.set(X, Y, 0); par.add(k); return k; };
-    m(p.body, this.body, 0, 0);
-    this.legs = [-1, 1].map((s) => m(p.leg, g, s * 0.11, 0.8)); if (p.skirt) this.legs.forEach((l) => l.scale.set(0.8, 1, 0.8));
-    this.arms = [-1, 1].map((s) => m(p.arm, this.body, s * 0.29, 1.4));
-    if (p.prop) this.spear = m(p.prop, this.arms[1], 0, -0.5);
+    this.kind = kind; this.x = x; this.z = z; this.ry = ry; this.speed = 0; this.phase = Math.random() * 6; this.crouch = 0; this.down = 0; this.swim = 0; this.v = 0; this.t = Math.random() * 60; this.act = 0; this.talk = 0;
+    const k = (this.k = FOLK.kinds[kind]), g = (this.group = new THREE.Group()); this.b = {};
+    const bones = FOLK.bones.map((n, i) => { const b = new THREE.Bone(), j = k.J[i], q = FOLK.parent[i]; b.name = n; b.position.set(j[0] - (q < 0 ? 0 : k.J[q][0]), j[1] - (q < 0 ? 0 : k.J[q][1]), j[2] - (q < 0 ? 0 : k.J[q][2])); this.b[n] = b; return b; });
+    bones.forEach((b, i) => (FOLK.parent[i] < 0 ? g : bones[FOLK.parent[i]]).add(b)); this.bones = bones; this.body = bones[2]; g.add((this.skin = clothe(kind, bones))); if (kind !== 'pilot' && kind !== 'shino') g.scale.setScalar(0.975 + Math.abs(Math.sin(x * 12.9 + z * 7.1)) * 0.05);
     this.y = groundAt(x, z, 1e9); this.pose(0);
   }
   pose(dt) {
-    const v = this.speed, w = clamp(v / 3); this.phase += dt * (3.2 + v * 1.75) * (v > 0.1 ? 1 : 0);
-    const s = Math.sin(this.phase) * lerp(0, v > 4 ? 0.95 : 0.6, w), idle = Math.sin(performance.now() * 0.0016 + this.x) * 0.02, c = this.crouch;
-    this.group.position.set(this.x, this.y - c * 0.3 + Math.abs(Math.cos(this.phase)) * 0.05 * w, this.z); this.group.rotation.set(0, this.ry, 0);
-    this.body.rotation.x = c * 0.55 + (v > 4 ? 0.22 : 0.04) * w; this.body.position.set(0, 0, -c * 0.32);
-    this.legs[0].rotation.x = s - c * 0.5; this.legs[1].rotation.x = -s - c * 0.15;
-    this.arms[0].rotation.x = -s * 0.8 + idle - c * 0.4 + (this.talking ? -0.5 + Math.sin(performance.now() * 0.006) * 0.25 : 0); this.arms[1].rotation.x = this.spear ? -0.55 : s * 0.8 - idle - c * 0.4;
-    if (this.spear) this.spear.rotation.x = this.alarm ? 1.9 : 0.55 - this.body.rotation.x; this.arms[0].rotation.z = -0.1; this.arms[1].rotation.z = 0.1;
-    if (this.swim) { this.group.rotation.x = 1.15 * this.swim; this.arms[0].rotation.x = -2.6 + s; this.arms[1].rotation.x = -2.6 - s; }
-    if (this.down) { this.group.rotation.x = -1.5 * this.down; this.group.position.y += 0.18 * this.down; }
+    const b = this.b, k = this.k, long = LONG[this.kind] || 0, fold = FOLD[this.kind] || 0, armed = ARMED[this.kind]; this.v = dt ? damp(this.v, this.speed, 11, dt) : this.speed; this.t += dt; const v = this.v, T = this.t;
+    this.act = damp(this.act, this.alarm ? 1 : 0, 7, dt); this.talk = damp(this.talk, this.talking ? 1 : 0, 5, dt);
+    const run = clamp((v - 2.6) / 2.6), w = clamp(v / 1.1), c = this.crouch, stride = lerp(1.35, 2.5, run) * (1 - long * 0.3) * (1 - c * 0.25); if (v > 0.05) this.phase += (dt * v * Math.PI) / stride * 1.0;
+    const A = w * lerp(0.42, 0.8, run) * (1 - long * 0.42), K = w * lerp(0.95, 1.75, run) * (1 - long * 0.45), low = [0, 0], S = Math.sin(this.phase), Cc = Math.cos(this.phase), sway = Math.sin(T * 0.7) * (1 - w), breath = Math.sin(T * 1.7);
+    ['L', 'R'].forEach((s, i) => {
+      const f = this.phase + i * Math.PI, th = A * Math.cos(f) + run * 0.12 + c * (1.02 + i * 0.12) + (this.swim ? Math.sin(T * 7 + i * 3.14) * 0.35 * this.swim : 0), kn = 0.05 * w + K * Math.pow(Math.max(0, -Math.sin(f + 0.5)), 1.4) + run * 0.18 + c * (1.75 + i * 0.1);
+      const thb = b['thigh' + s], cb = b['calf' + s], fb = b['foot' + s]; thb.rotation.x = -th; cb.rotation.x = kn; const lift = Math.max(0, -Math.sin(f + 0.5)) * w; fb.rotation.x = (th - kn) * (1 - lift * 0.55) + lift * 0.45 - Math.max(0, Math.cos(f)) ** 6 * 0.22 * w + (this.swim ? 0.9 : 0); thb.rotation.z = (i ? 1 : -1) * (-0.02 * w + c * 0.12);
+      low[i] = k.thigh * Math.cos(th + k.a0) + k.calf * Math.cos(th - kn + k.b0) + 0.05 * Math.max(0, Math.sin(fb.rotation.x + thb.rotation.x + cb.rotation.x));
+    });
+    const rest = k.thigh * Math.cos(k.a0) + k.calf * Math.cos(k.b0), drop = Math.max(low[0], low[1]) - rest, fly = run * Math.abs(Math.sin(this.phase + 0.6)) * 0.055;
+    b.root.position.y = k.J[0][1] + drop * (1 - this.swim) * (1 - this.down) + fly; b.root.rotation.set(0.05 * run + c * 0.18, -A * Cc * 0.16, S * 0.025 * w + sway * 0.012); b.root.position.x = sway * 0.012 - S * 0.012 * w;
+    b.spine.rotation.set(0.03 * w + run * 0.12 + c * 0.32, A * Cc * 0.12, -sway * 0.012); b.chest.rotation.set(run * 0.08 + c * 0.22 + breath * 0.008, A * Cc * 0.24, 0); b.neck.rotation.set(-run * 0.1 - c * 0.28, 0, 0); b.head.rotation.set(-run * 0.1 - c * 0.3 + this.talk * Math.sin(T * 3.1) * 0.06, -A * Cc * 0.12 + Math.sin(T * 0.43) * 0.1 * (1 - w) * (1 - this.talk), this.talk * Math.sin(T * 1.9) * 0.05);
+    const sw = A * lerp(0.75, 1.05, run) * (1 - fold * 0.85), el = lerp(0.12, 1.25, run) * w * (1 - fold), idle = breath * 0.012;
+    b.armL.rotation.set(sw * Cc + idle - c * 0.55, 0, 0.02 + run * 0.12); b.armR.rotation.set((armed ? 0.25 : 1) * -sw * Cc - idle - c * 0.55, 0, -0.02 - run * 0.12); b.foreL.rotation.set(-el - Math.max(0, -Cc) * 0.25 * A - c * 0.5, 0, 0); b.foreR.rotation.set(armed ? 0 : -el - Math.max(0, Cc) * 0.25 * A - c * 0.5, 0, 0); b.handL.rotation.x = b.handR.rotation.x = 0;
+    if (this.talk > 0.01) { const q = this.talk, u = 0.5 + 0.5 * Math.sin(T * 2.3); b.armR.rotation.x -= q * (0.25 + 0.25 * u) * (armed ? 0 : 1); b.foreR.rotation.x -= q * (0.35 + 0.35 * Math.sin(T * 2.9)) * (armed ? 0 : 1); b.armL.rotation.x -= q * 0.12 * u; b.foreL.rotation.x -= q * 0.2 * u; }
+    if (armed) { const q = this.act; b.armR.rotation.x += q * 0.55; b.foreR.rotation.x += q * 0.2; b.prop.rotation.set(q * 1.36 - (b.armR.rotation.x + b.foreR.rotation.x + b.chest.rotation.x + b.spine.rotation.x + b.root.rotation.x), 0, 0); b.armL.rotation.x -= q * 0.7; b.foreL.rotation.x -= q * 0.95; b.foreL.rotation.y = -q * 0.5; }
+    this.group.position.set(this.x, this.y, this.z); this.group.rotation.set(0, this.ry, 0);
+    if (this.swim) { const q = this.swim, u = T * 4.2; this.group.rotation.x = 1.2 * q; this.group.position.y += 0.35 * q; b.neck.rotation.x -= 0.5 * q; b.head.rotation.x -= 0.4 * q; b.armL.rotation.x = lerp(b.armL.rotation.x, -1.6 + Math.sin(u) * 1.3, q); b.armR.rotation.x = lerp(b.armR.rotation.x, -1.6 - Math.sin(u) * 1.3, q); }
+    if (this.down) { const q = this.down; this.group.rotation.x = -1.5 * q; this.group.position.y += 0.16 * q; b.armL.rotation.z = 0.7 * q; b.armR.rotation.z = -0.5 * q; b.calfR.rotation.x = 0.5 * q; b.thighR.rotation.x = -0.35 * q; b.head.rotation.y = 0.6 * q; b.prop.rotation.z = -1.2 * q; }
   }
   face(x, z, dt, rate = 7) { this.ry += angDiff(this.ry, Math.atan2(x - this.x, z - this.z)) * (1 - Math.exp(-rate * dt)); }
   walk(tx, tz, v, dt) {
@@ -84,12 +84,7 @@ export class Person {
 }
 
 // The straw hat and rain cape that let a tall foreigner pass at a distance.
-export function strawDisguise() {
-  const m = new Mesher(9);
-  m.cyl(0, 1.72, 0, 0.5, 0.02, 0.27, 11, INK.straw).cyl(0, 0.62, -0.01, 0.46, 0.23, 0.86, 10, 0xb8974f);
-  for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28; m.at(Math.sin(a) * 0.42, 0.45, Math.cos(a) * 0.42, a, () => m.box(0, 0, 0, 0.12, 0.3, 0.02, 0xa98743, 1.4, 1)); }
-  return m.mesh(twoSided);
-}
+export function strawDisguise(p) { const m = clothe('straw', p.bones); p.group.add(m); return m; }
 
 // ---------------------------------------------------------------- watchmen
 export class Guard extends Person {

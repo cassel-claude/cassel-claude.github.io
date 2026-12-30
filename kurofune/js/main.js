@@ -2,7 +2,11 @@ import * as THREE from '../vendor/three.module.min.js';
 import { clamp, damp, lerp, smooth, angDiff } from './util.js';
 import { height, slope } from './terrain.js';
 import * as W from './world.js';
-import { Person, strawDisguise } from './people.js';
+import { Picture, loadTextures, TEX } from './gfx.js';
+import { env as SKY, makeSky, setHour, tickSky, SkyLight } from './sky.js';
+import { makeWater, Mirror } from './sea.js';
+import { makeGround, makeGrass, plantAll, sortWoods, wind as air } from './land.js';
+import { Person, strawDisguise, loadFolk } from './people.js';
 import { Boat, Patrol, makeShip, sailStep, windShare } from './ships.js';
 import { Learner } from './language.js';
 import { Story, newState } from './story.js';
@@ -11,37 +15,10 @@ import { Mesher, INK, solid } from './mesher.js';
 import { noiseRadius } from './stealth.js';
 import { startAudio, tickAudio, sfx } from './audio.js';
 import { BattleView } from './battle.js';
+import { air as airLight, makeFire, Puffs } from './fx.js';
 
 const KEY = 'kurofune.v1', store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }, set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* private window: play on without saving */ } } };
 const V3 = THREE.Vector3;
-
-// ---------------------------------------------------------------- picture: ink lines, flat tones, paper
-class Print {
-  constructor(r) {
-    this.r = r; this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: touch ? 2 : 4, depthTexture: new THREE.DepthTexture(4, 4) });
-    this.mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { c: { value: this.rt.texture }, d: { value: this.rt.depthTexture }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2() }, t: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, hurt: { value: 0 } },
-      vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader: `varying vec2 u;uniform sampler2D c,d;uniform vec2 px,nf;uniform float t,rain,flash,hurt;
-      float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-      float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}
-      float D(vec2 o){return texture2D(d,u+o*px).r;}
-      void main(){vec3 k=texture2D(c,u).rgb;float a=D(vec2(0.)),z=nf.x*nf.y/(nf.y-a*(nf.y-nf.x));
-        // second difference of depth: flat surfaces cancel out, silhouettes and creases stay
-        float e=abs(D(vec2(1,0))+D(vec2(-1,0))-2.*a)+abs(D(vec2(0,1))+D(vec2(0,-1))-2.*a);e*=nf.y/(nf.x*nf.y)*nf.x*z*1.;e=e*(nf.y-nf.x)/nf.y/nf.x;
-        float ink=smoothstep(.05,.22,e)*exp(-z*.0085)*step(a,.99999);
-        k=max(k,0.);k=k/(1.+max(max(k.r,k.g),k.b)*.22)*1.16; // gentle shoulder
-        k=mix(k*12.92,1.055*pow(k,vec3(1./2.4))-.055,step(.0031308,k));
-        float l=dot(k,vec3(.3,.59,.11)),n=ns(u/px*.42)*.5+ns(u/px*vec2(.05,.9))*.5;
-        float q=(floor(l*9.+.5+(n-.5)*.35)/9.);k*=mix(1.,(q+.02)/(l+.02),.3); // printed in steps
-        k=mix(vec3(dot(k,vec3(.3,.59,.11))),k,1.1);
-        k=mix(k,k*vec3(.13,.11,.12),ink*.82);k*=.965+n*.07;
-        if(rain>0.){vec2 q=u/px;for(int i=0;i<2;i++){float f=float(i);q.x+=q.y*(.16+f*.05);float cx=floor(q.x/(1.6+f)),h1=hs(vec2(cx,3.+f));float y=fract(q.y/(260.+f*140.)+t*(2.6+f)+h1*7.);k=mix(k,vec3(.8,.85,.86),step(.945+f*.02,h1)*step(y,.34)*rain*(.42-f*.14));}}
-        k+=flash*vec3(.6,.65,.7);vec2 v=u-.5;k=mix(k,vec3(.65,.14,.08),hurt*smoothstep(.25,.75,length(v)));gl_FragColor=vec4(k,1.);}` });
-    this.s = new THREE.Scene(); const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); q.frustumCulled = false; this.s.add(q); this.cam = new THREE.Camera();
-  }
-  size(w, h) { this.rt.setSize(w, h); this.mat.uniforms.px.value.set(1 / w, 1 / h); }
-  draw(scene, cam) { this.mat.uniforms.nf.value.set(cam.near, cam.far); this.r.setRenderTarget(this.rt); this.r.render(scene, cam); this.r.setRenderTarget(null); this.r.render(this.s, this.cam); }
-}
 
 // ---------------------------------------------------------------- input
 const keys = new Set(), tap = new Set(), stick = { x: 0, y: 0 };
@@ -81,6 +58,7 @@ function padKeys(mode) { // thumb buttons for the current mode
   const k = mode === 'sail' ? [['KeyW', 'More sail'], ['Space', 'Fire'], ['KeyS', 'Less sail'], ['KeyL', 'Lanterns']] : [['KeyC', 'Crouch'], ['KeyQ', 'Pebble'], ['KeyH', 'Straw hat'], ['KeyE', 'Act']];
   $('keys').replaceChildren(...k.map(([code, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = code; b.onpointerdown = (e) => { e.preventDefault(); startAudio(); tap.add(code); }; return b; }));
 }
+const SMOKE = new THREE.Color(0.62, 0.6, 0.58);
 const HELP = touch ? 'Left thumb moves; push all the way to run.\nRight thumb looks around.\nCrouch in tall grass to vanish.\nAt sea the left thumb steers and the buttons set sail.' : 'Move: W A S D. Look: mouse (click the view first).\nRun: Shift. Crouch: C. In tall grass, crouching hides you.\nAct: E. Pebble to distract: Q. Straw hat on or off: H.\nJournal: J. Chart: M.\nAt sea: W and S set sail, A and D steer, Space fires the broadside you are looking along, L douses the lanterns.';
 
 // ---------------------------------------------------------------- the game
@@ -93,22 +71,22 @@ class Game {
 
   async boot() {
     const step = (t) => { $('load').textContent = t; return new Promise((r) => setTimeout(r, 16)); };
-    const r = (this.r = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' })); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false;
-    this.scale = Math.min(devicePixelRatio || 1, touch ? 1.3 : 1.6); this.dense = touch ? 0.5 : 1; this.print = new Print(r);
-    this.camera = new THREE.PerspectiveCamera(58, 1, 0.2, 1500); const s = (this.scene = new THREE.Scene()); s.fog = new THREE.Fog(0xffffff, 90, 640);
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x887755, 1); const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2)); sun.castShadow = true; sun.shadow.mapSize.setScalar(touch ? 1024 : 2048); const sc = sun.shadow.camera; sc.near = 1; sc.far = 260; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; s.add(this.hemi, sun, sun.target);
+    const r = (this.r = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, powerPreference: 'high-performance' })); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false;
+    this.scale = Math.min(devicePixelRatio || 1, touch ? 1.2 : 1.5); this.dense = touch ? 0.45 : 1; this.pic = new Picture(r); await step('Unrolling the charts…'); await Promise.all([loadTextures(), loadFolk()]);
+    this.camera = new THREE.PerspectiveCamera(58, 1, 0.2, 1500); this.camera.layers.enable(1); const s = (this.scene = new THREE.Scene());
+    const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2)); sun.castShadow = true; sun.shadow.mapSize.setScalar(touch ? 1024 : 4096); const sc = sun.shadow.camera; sc.near = 1; sc.far = 330; sc.layers.enable(1); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05; sun.shadow.radius = 2.2; s.add(sun, sun.target); this.skyLight = new SkyLight(r);
     this.lampLights = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffa24d, 0, 17, 1.6); s.add(l); return l; });
-    await step('Raising the hills…'); this.sky = W.makeSky(); this.water = W.makeWater(); s.add(this.sky, this.water, W.makeGround());
     await step('Building the castle…'); W.addBuildings(s);
-    await step('Planting the woods…'); W.plantAll(s, this.dense);
+    await step('Planting the woods…'); this.planted = plantAll(s, this.dense);
+    await step('Raising the hills…'); this.sky = makeSky(); this.water = makeWater(); this.ground = makeGround(); this.grass = makeGrass(); s.add(this.sky, this.water, this.ground, this.grass); this.mirror = touch ? null : new Mirror(this.water);
     await step('Waking the village…');
-    this.player = new Person('pilot', W.P.start.x, W.P.start.z, 1.57); Object.assign(this.player, { crouch: 0, disguise: false, passUntil: 0 }); s.add(this.player.group); this.straw = strawDisguise(); this.straw.visible = false; this.player.body.add(this.straw);
+    this.player = new Person('pilot', W.P.start.x, W.P.start.z, 1.57); Object.assign(this.player, { crouch: 0, disguise: false, passUntil: 0 }); s.add(this.player.group); this.straw = strawDisguise(this.player); this.straw.visible = false;
     this.ship = new Boat('zeevalk', W.PIERS.village.ship.x, W.PIERS.village.ship.z, 0); this.ship.dark = false; s.add(this.ship.g);
     this.nau = makeShip('nau'); this.nau.g.position.set(W.BLACK_SHIP.x, 1.2, W.BLACK_SHIP.z); this.nau.g.rotation.y = Math.PI; s.add(this.nau.g);
     this.patrols = [new Patrol([[-50, 130], [60, 105], [150, 140], [50, 185]]), new Patrol([[130, 175], [265, 165], [300, 235], [280, 170]])]; this.patrols.forEach((b) => s.add(b.g));
-    const pm = new Mesher(3); pm.vary = 0.02; pm.blob(0, 0, 0, 1, 0xffffff, 0.8, 0.2); this.puffs = new THREE.InstancedMesh(pm.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), 70); this.puffs.frustumCulled = false; s.add(this.puffs);
+    this.puffs = new Puffs(160); s.add(this.puffs.mesh);
     const bm = new Mesher(4); bm.blob(0, 0, 0, 1, 0x22201f, 1, 0); this.ballMesh = new THREE.InstancedMesh(bm.geometry(), solid, 12); this.ballMesh.frustumCulled = false; s.add(this.ballMesh);
-    const fm = new Mesher(6); fm.cyl(0, 0, 0, 1.3, 0, 7, 6, 0xff9a3c).cyl(0.7, 0, 0.5, 0.9, 0, 5, 5, 0xffd76a).cyl(-0.8, 0, -0.3, 0.8, 0, 4.4, 5, 0xffb84e); this.beacon = new THREE.Mesh(fm.geometry(), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); this.beacon.position.set(W.P.village.x + 9, 1.5, W.P.village.z + 36); s.add(this.beacon);
+    const bx = W.P.village.x + 9, bz = W.P.village.z + 36; this.beacon = makeFire([[bx, 1.2, bz, 7, 12], [bx + 1.8, 1, bz + 0.6, 4, 7], [bx - 1.8, 1, bz - 0.4, 4.4, 8]]); s.add(this.beacon); this.campfires = makeFire(W.flames.map(([x, y, z]) => [x, y + 0.05, z, 1, 1.35])); s.add(this.campfires); this.embers = 0;
     const lm = new Mesher(5); lm.box(0, 0, 0, 0.5, 0.05, 0.36, INK.plaster).box(0, 0.05, -0.06, 0.34, 0.01, 0.05, INK.lacquer).box(0, 0.05, 0.06, 0.34, 0.01, 0.05, INK.lacquer); const lg = lm.geometry();
     this.leafMeshes = [['shrine', W.P.shrine.x - 3, W.P.shrine.z - 4], ['tea', W.P.tea.x - 5.4, W.P.tea.z + 1.6], ['barracks', W.P.castle.x + 21.5, W.P.castle.z + 16], ['mission', 172, 306.6]].map(([id, x, z]) => { const m = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ vertexColors: true })); m.position.set(x, height(x, z) + 0.9, z); s.add(m); return { id, m }; });
     this.story = new Story(this); this.story.cast(s); this.learn.onLearn = (id) => this.onLearn(id);
@@ -119,7 +97,7 @@ class Game {
       acc += raw; if (++n === 50) { const ms = (acc / n) * 1000; acc = n = 0; if (ms > 26 && this.scale > 0.7 && document.visibilityState === 'visible') { this.scale *= 0.85; this.resize(); } } requestAnimationFrame(loop); };
     requestAnimationFrame(loop); this.ready = true;
   }
-  resize() { const w = innerWidth, h = innerHeight; this.r.setPixelRatio(this.scale); this.r.setSize(w, h, false); this.print.size(Math.max(2, (w * this.scale) | 0), Math.max(2, (h * this.scale) | 0)); this.camera.aspect = w / h; this.camera.fov = h > w ? 70 : 58; this.camera.updateProjectionMatrix(); }
+  resize() { const w = innerWidth, h = innerHeight; this.r.setPixelRatio(this.scale); this.r.setSize(w, h, false); this.pic.size(Math.max(2, (w * this.scale) | 0), Math.max(2, (h * this.scale) | 0)); this.mirror?.size((w * this.scale) | 0, (h * this.scale) | 0); this.camera.aspect = w / h; this.camera.fov = h > w ? 70 : 58; this.camera.updateProjectionMatrix(); }
   onLearn(id) { import('./language.js').then(({ WORDS }) => this.ui.toast(`${WORDS[id][0]}: ${WORDS[id][2]}`, WORDS[id][1])); sfx('learn'); }
 
   // ---- starting, saving
@@ -153,8 +131,8 @@ class Game {
     await this.ui.shade('Landfall', ['The mast goes first, then the noise, then the cold. Somebody is pulling you by the hair.', 'When you can see again there is sand, and it is not moving.'], 'Open your eyes');
     this.storm = 0; this.amp = 1; this.hour = 6.6; this.wind = { to: 2.2, force: 0.85 }; Object.assign(this.ship, { ...W.PIERS.village.ship, v: 0, sail: 0, hull: 7 }); this.story.stage('ashore', true); this.put(W.P.start.x, W.P.start.z, 1.5); this.pitch = 0.1; this.enter('play'); this.landed = false; this.freeze = false; this.save(); this.ui.caption('', null, 'Isohama, on the inland coast of Japan. You have no idea that it is called that.', 6);
   }
-  startBattle(intel) { this.enter('battle'); this.battle = new BattleView(intel, this.dense, (r) => this.story.ending(r)); }
-  leaveBattle() { this.battle = null; $('battle').hidden = true; this.hour = 7; this.put(W.P.village.x, W.P.village.z + 26, 0); this.enter('play'); }
+  startBattle(intel) { this.enter('battle'); this.battle = new BattleView(intel, this.dense, (r) => this.story.ending(r), (scene, h) => { setHour(h, 0); tickSky(this.time); if (this.skyLight.scene !== scene) { this.skyLight.scene = scene; this.skyLight.key = null; } this.skyLight.apply(scene, h, 0); airLight.sun.value.copy(SKY.sunCol).multiplyScalar(SKY.power * 0.3); airLight.sky.value.copy(SKY.hor).lerp(SKY.zen, 0.35); }); }
+  leaveBattle() { this.battle = null; this.skyLight.key = null; this.skyLight.scene = this.scene; $('battle').hidden = true; this.hour = 7; this.put(W.P.village.x, W.P.village.z + 26, 0); this.enter('play'); }
   puff(x, y, z, s, col, n = 1) { for (let i = 0; i < n && this.fx.length < 70; i++) this.fx.push({ x: x + (Math.random() - 0.5) * s * 2, y, z: z + (Math.random() - 0.5) * s * 2, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 3, vz: (Math.random() - 0.5) * 2, t: 0, life: 0.8 + Math.random() * 0.9, s: s * (0.6 + Math.random() * 0.8), c: new THREE.Color(col) }); }
 
   // ---- one tick
@@ -176,15 +154,15 @@ class Game {
   env(dt) {
     if (this.S.stage !== 'storm' && this.mode !== 'title' && !this.ui.busy) this.hour = (this.hour + dt / 42) % 24;
     if (this.S.stage === 'storm' && this.mode === 'sail') { this.storm = 1; this.amp = 3.1; if (Math.random() < dt * 0.13) { this.flash = 1; setTimeout(() => sfx('thunder'), 500); } } else if (this.mode === 'title') { this.storm = 0; this.amp = 1; }
-    this.beacon.visible = this.storm > 0; if (this.storm) this.beacon.scale.set(1.5 + Math.sin(this.time * 9) * 0.12, 1.5 + Math.sin(this.time * 13) * 0.25, 1.5);
+    this.beacon.visible = this.storm > 0; airLight.t.value = this.time; this.campfires.visible = !this.storm; airLight.sun.value.copy(SKY.sunCol).multiplyScalar(SKY.power * 0.3); airLight.sky.value.copy(SKY.hor).lerp(SKY.zen, 0.35).multiplyScalar(0.95).addScalar(this.flash * 0.3);
     this.flash = damp(this.flash, 0, 5, dt); this.hurtFlash = damp(this.hurtFlash, 0, 2.5, dt);
-    W.setHour(this.hour, { fog: this.scene.fog, sun: this.sun, hemi: this.hemi }, this.storm); this.night = W.env.night; this.scene.fog.near = this.storm ? 30 : 90; this.scene.fog.far = this.storm ? 330 : lerp(640, 460, this.night);
-    const f = this.mode === 'sail' ? this.ship : this.mode === 'title' ? this.ship : this.player, R = this.mode === 'play' ? 42 : 64, q = R / 40; const sx = Math.round(f.x / q) * q, sz = Math.round(f.z / q) * q, sc = this.sun.shadow.camera;
-    this.sun.target.position.set(sx, 0, sz); this.sun.position.set(sx, 0, sz).addScaledVector(W.env.sunDir, 130); if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
-    const u = this.water.material.uniforms; u.t.value = this.time; u.amp.value = this.amp; u.night.value = this.night; u.storm.value = this.storm; u.fogc.value.copy(this.scene.fog.color); u.near.value = this.scene.fog.near; u.far.value = this.scene.fog.far; u.eye.value.copy(this.camera.position); const s = this.sky.material.uniforms; s.night.value = this.night; s.storm.value = this.storm; s.t.value = this.time; this.sky.position.set(this.camera.position.x, 0, this.camera.position.z); this.water.position.set(Math.round(this.camera.position.x / 11) * 11, 0, Math.round(this.camera.position.z / 11) * 11); W.tickWind(this.time);
+    setHour(this.hour, this.storm); this.night = SKY.night; W.lampHour(this.night, this.storm); this.sun.color.copy(SKY.sunCol); this.sun.intensity = SKY.power; this.skyLight.apply(this.scene, this.hour, this.storm); this.scene.environmentIntensity = this.night > 0.5 ? 1.25 : 1; tickSky(this.time);
+    const f = this.mode === 'play' ? this.player : this.ship, R = this.mode === 'play' ? 46 : 70, q = (R * 2) / 1024, sc = this.sun.shadow.camera; const sx = Math.round(f.x / q) * q, sz = Math.round(f.z / q) * q, sy = Math.round((this.mode === 'play' ? this.player.y : 0) * 2) / 2;
+    this.sun.target.position.set(sx, sy, sz); this.sun.position.set(sx, sy, sz).addScaledVector(SKY.sunDir, 170); if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
+    const u = this.water.material.uniforms; u.t.value = this.time; u.amp.value = this.amp; u.night.value = this.night; u.storm.value = this.storm; u.power.value = SKY.power; u.ship.value.set(this.ship.x, this.ship.z, this.ship.h, this.ship.v || 0); airLight.t.value = this.time; air.k.value = 1 + this.storm * 1.6; if (this.mode === 'play') air.who.value.set(this.player.x, this.player.y, this.player.z); else air.who.value.y = -99;
     // four real lights serve whichever lamps are closest
-    const on = smooth(0.25, 0.8, Math.max(this.night, 0)); if (on > 0) { if (!this.lampSort || this.time > this.lampSort) { this.lampSort = this.time + 0.5; this.closest = [...W.lamps].sort((a, b) => (a.x - f.x) ** 2 + (a.z - f.z) ** 2 - (b.x - f.x) ** 2 - (b.z - f.z) ** 2).slice(0, 4); } this.lampLights.forEach((l, i) => { const k = this.closest[i]; l.position.set(k.x, k.y + 0.4, k.z); l.intensity = on * (k.fire ? 42 : 22) * (0.92 + 0.08 * Math.sin(this.time * 11 + i * 4)); }); } else this.lampLights.forEach((l) => (l.intensity = 0));
-    const p = this.print.mat.uniforms; p.t.value = this.time; p.rain.value = this.storm; p.flash.value = this.flash * 0.7; p.hurt.value = this.hurtFlash;
+    const on = smooth(0.25, 0.8, Math.max(this.night, 0)); if (on > 0) { if (!this.lampSort || this.time > this.lampSort) { this.lampSort = this.time + 0.5; this.closest = [...W.lamps].sort((a, b) => (a.x - f.x) ** 2 + (a.z - f.z) ** 2 - (b.x - f.x) ** 2 - (b.z - f.z) ** 2).slice(0, 4); } this.lampLights.forEach((l, i) => { const k = this.closest[i]; l.position.set(k.x, k.y + 0.4, k.z); l.intensity = on * (k.fire ? 26 : 12) * (0.92 + 0.08 * Math.sin(this.time * 11 + i * 4)); }); } else this.lampLights.forEach((l) => (l.intensity = 0));
+    const L = this.pic.look, dawn = smooth(4.8, 6.2, this.hour) * smooth(9.4, 7, this.hour) + smooth(15.4, 17.4, this.hour) * smooth(19.4, 18, this.hour); L.fog = L.fog.copy(SKY.fog); L.sunFog.copy(SKY.sunFog); L.sun.copy(SKY.sunDir); L.dens = lerp(0.0011 + dawn * 0.0016 + this.night * 0.0012, 0.0062, this.storm); L.fall = lerp(0.03, 0.012, this.storm); L.exposure = SKY.exposure; L.warm = lerp(0.35 + dawn * 0.45, 0, Math.max(this.night, this.storm)); L.sat = lerp(0.97, 0.88, Math.max(this.night * 0.9, this.storm)); L.storm = this.storm; L.flash = this.flash; L.hurt = this.hurtFlash; L.night = this.night; L.t = this.time; L.rays = 0.7 + dawn * 1.3;
   }
 
   walkStep(dt) {
@@ -212,7 +190,7 @@ class Game {
   seaStep(dt) {
     const b = this.ship, on = (...k) => k.some((c) => keys.has(c)), storm = this.S.stage === 'storm'; this.canBeSeen = false; if (tap.has('KeyW') || tap.has('ArrowUp')) b.sail = Math.min(3, b.sail + 1); if (tap.has('KeyS') || tap.has('ArrowDown')) b.sail = Math.max(storm ? 1 : 0, b.sail - 1);
     const turn = clamp(stick.x + (on('KeyD', 'ArrowRight') ? 1 : 0) - (on('KeyA', 'ArrowLeft') ? 1 : 0), -1, 1); if (!storm) this.wind.to += Math.sin(this.time * 0.05) * 0.012 * dt; const ev = sailStep(b, { turn }, this.wind, dt, this.storm);
-    for (const [x, z, hw, hd] of this.fenders ??= [...Object.values(W.PIERS).map((p) => [p.x, (p.z0 + p.z1) / 2, 6, (p.z1 - p.z0) / 2 + 7]), [W.BLACK_SHIP.x, W.BLACK_SHIP.z, 10, 29]]) { const dx = b.x - x, dz = b.z - z; if (Math.abs(dx) < hw && Math.abs(dz) < hd) { if (hw - Math.abs(dx) < hd - Math.abs(dz)) b.x = x + Math.sign(dx || 1) * hw; else b.z = z + Math.sign(dz || 1) * hd; b.v = Math.min(b.v, 2.5); } } b.float(this.time, this.amp, dt); b.sails.scale.y = damp(b.sails.scale.y, [0.12, 0.45, 0.75, 1][b.sail], 3, dt); b.sails.position.y = (1 - b.sails.scale.y) * 9.5;
+    for (const [x, z, hw, hd] of this.fenders ??= [...Object.values(W.PIERS).map((p) => [p.x, (p.z0 + p.z1) / 2, 6, (p.z1 - p.z0) / 2 + 7]), [W.BLACK_SHIP.x, W.BLACK_SHIP.z, 10, 29]]) { const dx = b.x - x, dz = b.z - z; if (Math.abs(dx) < hw && Math.abs(dz) < hd) { if (hw - Math.abs(dx) < hd - Math.abs(dz)) b.x = x + Math.sign(dx || 1) * hw; else b.z = z + Math.sign(dz || 1) * hd; b.v = Math.min(b.v, 2.5); } } b.float(this.time, this.amp, dt); b.sails.furl.value = damp(b.sails.furl.value, [0.06, 0.42, 0.74, 1][b.sail], 3, dt); for (const p of b.men) { p.act = 0; p.pose(dt); p.b.root.rotation.z = -b.roll * 0.7; }
     if (Math.abs(b.v) > 3 && Math.random() < dt * 9) for (const s of [-1, 1]) this.puff(b.x + Math.sin(b.h) * 8 + Math.cos(b.h) * s * 1.6, 0.3, b.z + Math.cos(b.h) * 8 - Math.sin(b.h) * s * 1.6, 0.42, 0xf0eee0);
     const v = W.PIERS.village; if (storm) { this.stormT += dt; const T = [[1.5, 'Twenty-two months out of Rotterdam. A hundred and ten men signed. Thirty are alive.'], [9, 'The lookout is shouting. There is a fire on the shore, to the north.'], [18, 'Islands ahead. Keep her off the rocks.']]; for (const [t, x] of T) if (this.stormT >= t && this.stormT - dt < t) this.ui.caption('', null, x, 6); if (Math.hypot(b.x - v.x, b.z - v.z1) < 78 || b.hull <= 0 || (ev && b.z < 130)) this.landfall(); }
     if (ev === 'crash' && b.z > (storm ? 130 : -999)) { b.hull -= storm ? 3 : 2; this.hurtFlash = 0.8; sfx('hit'); this.ui.caption('', null, 'She strikes. Timber goes somewhere below.', 3); if (!storm && b.hull <= 0) this.foundered(); }
@@ -222,7 +200,7 @@ class Game {
     this.act = null; if (!storm) for (const p of Object.values(W.PIERS)) if (Math.hypot(b.x - p.ship.x, b.z - p.ship.z) < 24 && Math.abs(b.v) < 7) { this.act = [`Go ashore: ${p.name}`, () => this.dock(p)]; break; }
     if (this.act && tap.has('KeyE')) this.act[1]();
   }
-  dock(p) { Object.assign(this.ship, { ...p.ship, v: 0, sail: 0 }); this.ship.sails.scale.y = 1; this.ship.sails.position.y = 0; if (p === W.PIERS.village) this.ship.hull = 10; this.patrols.forEach((b) => { if (b.hull > 0) { b.state = 'patrol'; b.sus = 0; } }); this.enter('play'); this.put(p.land.x, p.land.z, p === W.PIERS.mission ? 0 : Math.PI); this.save(); }
+  dock(p) { Object.assign(this.ship, { ...p.ship, v: 0, sail: 0 }); this.ship.sails.furl.value = 0.06; if (p === W.PIERS.village) this.ship.hull = 10; this.patrols.forEach((b) => { if (b.hull > 0) { b.state = 'patrol'; b.sus = 0; } }); this.enter('play'); this.put(p.land.x, p.land.z, p === W.PIERS.mission ? 0 : Math.PI); this.save(); }
   broadside() {
     const b = this.ship; b.cool = 3.2; const side = Math.sin(this.yaw) * -Math.cos(b.h) + Math.cos(this.yaw) * Math.sin(b.h) > 0 ? 1 : -1, nx = -Math.cos(b.h) * side, nz = Math.sin(b.h) * side; sfx('cannon');
     const t = this.patrols.filter((k) => k.hull > 0).map((k) => ({ k, d: Math.hypot(k.x - b.x, k.z - b.z) })).filter(({ k, d }) => d < 100 && ((k.x - b.x) * nx + (k.z - b.z) * nz) / d > 0.62).sort((a, c) => a.d - c.d)[0];
@@ -233,7 +211,7 @@ class Game {
       if (!o.pebble) for (const k of this.patrols) if (k.hull > 0 && Math.hypot(k.x - o.x, k.z - o.z) < 5.2 && o.y < 4) { k.hull--; k.sus = 1; if (k.state !== 'chase') k.state = 'chase'; sfx('hit'); this.puff(o.x, 1.5, o.z, 1, 0x3a3029, 8); if (k.hull <= 0) this.ui.toast('She is going down.', '\u6c88'); return false; }
       const g = Math.max(height(o.x, o.z), 0); if (o.y > g) return o.t < 6; if (o.pebble) { sfx('pebble'); for (const k of this.guards) if (Math.hypot(k.x - o.x, k.z - o.z) < 15) k.tell(o.x, o.z); } else { sfx('splash'); this.puff(o.x, 0.3, o.z, 0.9, 0xf0eee0, 7); } return false; });
     for (let i = 0; i < 12; i++) { const o = this.balls[i]; this.ballMesh.setMatrixAt(i, o ? M.makeScale(o.s, o.s, o.s).setPosition(o.x, o.y, o.z) : M.makeScale(0, 0, 0)); } this.ballMesh.instanceMatrix.needsUpdate = true;
-    this.fx = this.fx.filter((f) => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vy -= 4 * dt; return f.t < f.life; }); for (let i = 0; i < 70; i++) { const f = this.fx[i]; if (f) { const s = f.s * Math.sin((f.t / f.life) * Math.PI); this.puffs.setMatrixAt(i, M.makeScale(s, s, s).setPosition(f.x, f.y, f.z)); this.puffs.setColorAt(i, f.c); } else this.puffs.setMatrixAt(i, M.makeScale(0, 0, 0)); } this.puffs.instanceMatrix.needsUpdate = true; if (this.puffs.instanceColor) this.puffs.instanceColor.needsUpdate = true;
+    this.fx = this.fx.filter((f) => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt; f.vy -= 4 * dt; return f.t < f.life; }); this.puffs.begin(); for (const f of this.fx) { const q = f.t / f.life; this.puffs.put(f.x, f.y, f.z, f.s * (0.9 + q * 1.9), f.c, 0.85 * Math.min(1, f.t * 14) * (1 - q)); } const cp = this.camera.position; if (!this.storm) for (const [x, y, z] of W.flames) if (Math.hypot(x - cp.x, z - cp.z) < 90) for (let k = 0; k < 5; k++) { const q = (this.time * 0.22 + k / 5 + x) % 1; this.puffs.put(x + q * 0.9 + Math.sin(q * 5 + k) * 0.18, y + 0.9 + q * 3.4, z + q * 0.5, 0.16 + q * 0.75, SMOKE, 0.26 * Math.min(1, q * 6) * (1 - q)); } this.puffs.end();
     for (const l of this.leafMeshes) { l.m.visible = !this.S.leaves.includes(l.id); l.m.rotation.y = this.time * 0.8; }
   }
   cam(dt) {
@@ -257,7 +235,12 @@ class Game {
     } this.marks = M; const hid = this.mode === 'play' && this.player.crouch > 0.5 && W.inCover(this.player.x, this.player.z); const s = still ? '' : hot ? 'Seen' : ''; $('seen').hidden = !s; $('seen').textContent = s;
     const c = $('keys').querySelector('[data-k=KeyC]'); if (c) { c.classList.toggle('on', !!this.crouched); c.textContent = hid ? 'Hidden' : 'Crouch'; }
   }
-  render(dt) { this.r.info.reset(); if (this.mode === 'battle' && this.battle) { this.print.mat.uniforms.rain.value = 0; this.print.mat.uniforms.flash.value = 0; this.print.mat.uniforms.hurt.value = 0; this.print.draw(this.battle.scene, this.battle.camera); return; } this.camera.updateMatrixWorld(); this.print.draw(this.scene, this.camera); if (this.mode !== 'title') this.ui.marks(this.marks, this.camera, innerWidth, innerHeight); }
+  render() {
+    this.r.info.reset(); if (this.mode === 'battle' && this.battle) { this.battle.dress(this.pic.look, this.time); this.pic.draw(this.battle.scene, this.battle.camera); return; }
+    const c = this.camera; c.updateMatrixWorld(); const u = this.water.material.uniforms; u.eye.value.setFromMatrixPosition(c.matrixWorld); this.sky.position.set(u.eye.value.x, 0, u.eye.value.z); this.grass.follow(c); this.grass.visible = this.mode !== 'sail' && this.mode !== 'title'; sortWoods(c.position, this.dense);
+    if (this.mirror) { if (u.eye.value.y < 40 && !this.noMirror) this.mirror.draw(this.r, this.scene, c, [this.water, this.grass]); else u.hasMir.value = 0; }
+    this.pic.draw(this.scene, c); if (this.mode !== 'title') this.ui.marks(this.marks, c, innerWidth, innerHeight);
+  }
 }
 
 const game = new Game();
