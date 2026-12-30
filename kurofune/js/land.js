@@ -59,7 +59,8 @@ export function makeGrass() {
   const N = touch ? 74 : 150, R = touch ? 21 : 32, blades = touch ? 5 : 7, pos = [], side = [], r = rng(77);
   for (let b = 0; b < blades; b++) { const a = r() * 6.28, d = Math.sqrt(r()) * 0.34, ox = Math.cos(a) * d, oz = Math.sin(a) * d, f = r() * 6.28, h = 0.6 + r() * 0.65, seg = 3; for (let i = 0; i < seg; i++) { const y0 = i / seg, y1 = (i + 1) / seg, w0 = 1 - y0 * y0, w1 = 1 - y1 * y1; const q = (s, y, w) => { pos.push(ox, y, oz); side.push(s * w, f, h, r.k); }; r.k = b / blades; q(-1, y0, w0); q(1, y0, w0); q(1, y1, w1); if (i < seg - 1) { q(-1, y0, w0); q(1, y1, w1); q(-1, y1, w1); } } }
   const g = new THREE.InstancedBufferGeometry(), at = []; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('blade', new THREE.Float32BufferAttribute(side, 4));
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) at.push(((i + r()) / N) * 2 * R, ((j + r()) / N) * 2 * R, r(), r()); g.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(at), 4)); g.instanceCount = N * N;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) at.push([((i + r()) / N) * 2 * R, ((j + r()) / N) * 2 * R, r(), r()]); for (let i = at.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [at[i], at[j]] = [at[j], at[i]]; } // shuffled, so drawing fewer thins it evenly
+  g.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(at.flat()), 4)); g.instanceCount = N * N;
   const n = GRID.n + 1, hm = new THREE.DataTexture(heights, n, n, THREE.RedFormat, THREE.FloatType); hm.needsUpdate = true;
   const U = { hm: { value: hm }, mapA: maps.A, mapB: maps.B, wt: wind.t, wk: wind.k, who: wind.who, mid: { value: new THREE.Vector2() } };
   const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.75, metalness: 0 });
@@ -78,7 +79,7 @@ export function makeGrass() {
       .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS>0\nfloat thru=pow(max(dot(-normalize(vViewPosition),directionalLights[0].direction),0.),3.);reflectedLight.directDiffuse+=diffuseColor.rgb*directLight.color*thru*.55*vUp;\n#endif`);
   };
-  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; m.layers.set(1);
+  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; m.layers.set(1); m.thin = (k) => { g.instanceCount = Math.round(N * N * k); };
   m.follow = (cam) => { const f = cam.getWorldDirection(V(0, 0, 0)), l = Math.hypot(f.x, f.z) || 1, k = R * 0.72; U.mid.value.set(cam.position.x + (f.x / l) * k, cam.position.z + (f.z / l) * k); };
   return m;
 }

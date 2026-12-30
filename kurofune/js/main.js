@@ -2,8 +2,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import { clamp, damp, lerp, smooth, angDiff } from './util.js';
 import { height, slope } from './terrain.js';
 import * as W from './world.js';
-import { Picture, loadTextures, TEX } from './gfx.js';
-import { env as SKY, makeSky, setHour, tickSky, SkyLight } from './sky.js';
+import { Picture, loadTextures, TEX, cut } from './gfx.js';
+import { env as SKY, makeSky, setHour, darkness, tickSky, SkyLight } from './sky.js';
 import { makeWater, Mirror } from './sea.js';
 import { makeGround, makeGrass, plantAll, sortWoods, wind as air } from './land.js';
 import { Person, strawDisguise, loadFolk } from './people.js';
@@ -93,9 +93,14 @@ class Game {
     bindInput(this); padKeys('play'); $('help').textContent = HELP; addEventListener('resize', () => this.resize()); this.resize();
     const old = store.get(); this.old = old?.S && old.S.stage !== 'storm' ? old : null; $('resume').hidden = !this.old; $('start').textContent = this.old ? 'Start again' : 'Begin'; $('load').textContent = '';
     $('start').onclick = () => { startAudio(); this.begin(); }; $('resume').onclick = () => { startAudio(); this.resume(); };
-    let last = performance.now(), acc = 0, n = 0; const loop = (t) => { const raw = (t - last) / 1000; last = t; const dt = Math.min(raw, 0.05); if (!this.manual) { this.step(dt); this.render(dt); }
-      acc += raw; if (++n === 50) { const ms = (acc / n) * 1000; acc = n = 0; if (ms > 26 && this.scale > 0.7 && document.visibilityState === 'visible') { this.scale *= 0.85; this.resize(); } } requestAnimationFrame(loop); };
+    let last = performance.now(), took = []; const loop = (t) => { const raw = (t - last) / 1000; last = t; const dt = Math.min(raw, 0.05); if (!this.manual) { this.step(dt); this.render(dt); }
+      took.push(raw * 1000); if (took.length === 50) { const ms = took.sort((a, b) => a - b)[25]; took = []; if (ms > 26 && !this.manual && document.visibilityState === 'visible') this.ease(); } requestAnimationFrame(loop); };
     requestAnimationFrame(loop); this.ready = true;
+  }
+  // Too slow: give up one thing at a time, least missed first. The typical frame decides, so one hitch while loading costs nothing.
+  ease() {
+    const n = (this.eased = (this.eased || 0) + 1), sharp = () => { if (this.scale > 0.62) { this.scale *= 0.85; this.resize(); } }, sh = this.sun.shadow;
+    if (n === 2) this.noMirror = true; else if (n === 4) { sh.mapSize.setScalar(touch ? 1024 : 2048); sh.map?.dispose(); sh.map = null; } else if (n === 5) this.grass.thin(0.45); else if (n === 7) this.thinWoods = 0.45; else if (n < 9) sharp();
   }
   resize() { const w = innerWidth, h = innerHeight; this.r.setPixelRatio(this.scale); this.r.setSize(w, h, false); this.pic.size(Math.max(2, (w * this.scale) | 0), Math.max(2, (h * this.scale) | 0)); this.mirror?.size((w * this.scale) | 0, (h * this.scale) | 0); this.camera.aspect = w / h; this.camera.fov = h > w ? 70 : 58; this.camera.updateProjectionMatrix(); }
   onLearn(id) { import('./language.js').then(({ WORDS }) => this.ui.toast(`${WORDS[id][0]}: ${WORDS[id][2]}`, WORDS[id][1])); sfx('learn'); }
@@ -156,13 +161,13 @@ class Game {
     if (this.S.stage === 'storm' && this.mode === 'sail') { this.storm = 1; this.amp = 3.1; if (Math.random() < dt * 0.13) { this.flash = 1; setTimeout(() => sfx('thunder'), 500); } } else if (this.mode === 'title') { this.storm = 0; this.amp = 1; }
     this.beacon.visible = this.storm > 0; airLight.t.value = this.time; this.campfires.visible = !this.storm; airLight.sun.value.copy(SKY.sunCol).multiplyScalar(SKY.power * 0.3); airLight.sky.value.copy(SKY.hor).lerp(SKY.zen, 0.35).multiplyScalar(0.95).addScalar(this.flash * 0.3);
     this.flash = damp(this.flash, 0, 5, dt); this.hurtFlash = damp(this.hurtFlash, 0, 2.5, dt);
-    setHour(this.hour, this.storm); this.night = SKY.night; W.lampHour(this.night, this.storm); this.sun.color.copy(SKY.sunCol); this.sun.intensity = SKY.power; this.skyLight.apply(this.scene, this.hour, this.storm); this.scene.environmentIntensity = this.night > 0.5 ? 1.25 : 1; tickSky(this.time);
+    setHour(this.hour, this.storm); this.night = darkness(this.hour); W.lampHour(SKY.night, this.storm); this.sun.color.copy(SKY.sunCol); this.sun.intensity = SKY.power; this.skyLight.apply(this.scene, this.hour, this.storm); this.scene.environmentIntensity = SKY.night > 0.5 ? 1.25 : 1; tickSky(this.time);
     const f = this.mode === 'play' ? this.player : this.ship, R = this.mode === 'play' ? 46 : 70, q = (R * 2) / 1024, sc = this.sun.shadow.camera; const sx = Math.round(f.x / q) * q, sz = Math.round(f.z / q) * q, sy = Math.round((this.mode === 'play' ? this.player.y : 0) * 2) / 2;
     this.sun.target.position.set(sx, sy, sz); this.sun.position.set(sx, sy, sz).addScaledVector(SKY.sunDir, 170); if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
-    const u = this.water.material.uniforms; u.t.value = this.time; u.amp.value = this.amp; u.night.value = this.night; u.storm.value = this.storm; u.power.value = SKY.power; u.ship.value.set(this.ship.x, this.ship.z, this.ship.h, this.ship.v || 0); airLight.t.value = this.time; air.k.value = 1 + this.storm * 1.6; if (this.mode === 'play') air.who.value.set(this.player.x, this.player.y, this.player.z); else air.who.value.y = -99;
+    const u = this.water.material.uniforms; u.t.value = this.time; u.amp.value = this.amp; u.night.value = SKY.night; u.storm.value = this.storm; u.power.value = SKY.power; u.ship.value.set(this.ship.x, this.ship.z, this.ship.h, this.ship.v || 0); airLight.t.value = this.time; air.k.value = 1 + this.storm * 1.6; if (this.mode === 'play') air.who.value.set(this.player.x, this.player.y, this.player.z); else air.who.value.y = -99;
     // four real lights serve whichever lamps are closest
-    const on = smooth(0.25, 0.8, Math.max(this.night, 0)); if (on > 0) { if (!this.lampSort || this.time > this.lampSort) { this.lampSort = this.time + 0.5; this.closest = [...W.lamps].sort((a, b) => (a.x - f.x) ** 2 + (a.z - f.z) ** 2 - (b.x - f.x) ** 2 - (b.z - f.z) ** 2).slice(0, 4); } this.lampLights.forEach((l, i) => { const k = this.closest[i]; l.position.set(k.x, k.y + 0.4, k.z); l.intensity = on * (k.fire ? 26 : 12) * (0.92 + 0.08 * Math.sin(this.time * 11 + i * 4)); }); } else this.lampLights.forEach((l) => (l.intensity = 0));
-    const L = this.pic.look, dawn = smooth(4.8, 6.2, this.hour) * smooth(9.4, 7, this.hour) + smooth(15.4, 17.4, this.hour) * smooth(19.4, 18, this.hour); L.fog = L.fog.copy(SKY.fog); L.sunFog.copy(SKY.sunFog); L.sun.copy(SKY.sunDir); L.dens = lerp(0.0011 + dawn * 0.0016 + this.night * 0.0012, 0.0062, this.storm); L.fall = lerp(0.03, 0.012, this.storm); L.exposure = SKY.exposure; L.warm = lerp(0.35 + dawn * 0.45, 0, Math.max(this.night, this.storm)); L.sat = lerp(0.97, 0.88, Math.max(this.night * 0.9, this.storm)); L.storm = this.storm; L.flash = this.flash; L.hurt = this.hurtFlash; L.night = this.night; L.t = this.time; L.rays = 0.7 + dawn * 1.3;
+    const on = smooth(0.25, 0.8, Math.max(SKY.night, 0)); if (on > 0) { if (!this.lampSort || this.time > this.lampSort) { this.lampSort = this.time + 0.5; this.closest = [...W.lamps].sort((a, b) => (a.x - f.x) ** 2 + (a.z - f.z) ** 2 - (b.x - f.x) ** 2 - (b.z - f.z) ** 2).slice(0, 4); } this.lampLights.forEach((l, i) => { const k = this.closest[i]; l.position.set(k.x, k.y + 0.4, k.z); l.intensity = on * (k.fire ? 26 : 12) * (0.92 + 0.08 * Math.sin(this.time * 11 + i * 4)); }); } else this.lampLights.forEach((l) => (l.intensity = 0));
+    const L = this.pic.look, dawn = smooth(4.8, 6.2, this.hour) * smooth(9.4, 7, this.hour) + smooth(15.4, 17.4, this.hour) * smooth(19.4, 18, this.hour); L.fog = L.fog.copy(SKY.fog); L.sunFog.copy(SKY.sunFog); L.sun.copy(SKY.sunDir); L.dens = lerp(0.0011 + dawn * 0.0016 + SKY.night * 0.0012, 0.0062, this.storm); L.fall = lerp(0.03, 0.012, this.storm); L.exposure = SKY.exposure; L.warm = lerp(0.35 + dawn * 0.45, 0, Math.max(SKY.night, this.storm)); L.sat = lerp(0.97, 0.88, Math.max(SKY.night * 0.9, this.storm)); L.storm = this.storm; L.flash = this.flash; L.hurt = this.hurtFlash; L.night = SKY.night; L.t = this.time; L.rays = 0.7 + dawn * 1.3;
   }
 
   walkStep(dt) {
@@ -218,7 +223,7 @@ class Game {
     const c = this.camera, sail = this.mode === 'sail'; if (sail && this.idleLook > 1.6) this.yaw += angDiff(this.yaw, this.ship.h) * (1 - Math.exp(-0.9 * dt));
     const p = this.player, f = sail ? this.ship : p, up = sail ? 6 : lerp(1.62, 1.05, p.crouch), D = (sail ? (innerHeight > innerWidth ? 44 : 33) : innerHeight > innerWidth ? 5.6 : 4.4) * this.zoom, pt = sail ? this.pitch * 0.8 + 0.1 : this.pitch, s = Math.sin(this.yaw), k = Math.cos(this.yaw), cp = Math.cos(pt), side = sail ? 0 : 0.42;
     const tx = f.x - k * side, tz = f.z + s * side, ty = (sail ? 0 : p.y) + up; let d = D;
-    if (!sail) for (let q = 0.5; q <= D; q += 0.25) { const x = tx - s * cp * q, y = ty + Math.sin(pt) * q, z = tz - k * cp * q; if (y < height(x, z) + 0.25 || W.boxes.some((b) => { const dx = x - b.x, dz = z - b.z, C = Math.cos(b.ry), S = Math.sin(b.ry); return Math.abs(dx * C - dz * S) < b.hw + 0.2 && Math.abs(dx * S + dz * C) < b.hd + 0.2 && y > b.y0 && y < b.y1 + 0.2; })) { d = Math.max(0.7, q - 0.35); break; } }
+    if (!sail) for (let q = 0.5; q <= D; q += 0.25) { const x = tx - s * cp * q, y = ty + Math.sin(pt) * q, z = tz - k * cp * q; if (y < height(x, z) + 0.25 || W.inRoof(x, y, z) || W.boxes.some((b) => { const dx = x - b.x, dz = z - b.z, C = Math.cos(b.ry), S = Math.sin(b.ry); return Math.abs(dx * C - dz * S) < b.hw + 0.2 && Math.abs(dx * S + dz * C) < b.hd + 0.2 && y > b.y0 && y < b.y1 + 0.2; })) { d = Math.max(0.7, q - 0.35); break; } }
     this.camD = d < (this.camD ?? D) ? d : damp(this.camD ?? D, d, 5, dt); d = this.camD; const y = ty + Math.sin(pt) * d; c.position.set(tx - s * cp * d, sail ? Math.max(y, 2.2 + this.amp * 0.6) : y, tz - k * cp * d); c.lookAt(tx + s * cp * 6, ty - Math.sin(pt) * 6, tz + k * cp * 6); if (this.storm) c.rotation.z += Math.sin(this.time * 0.9) * 0.035;
     p.group.visible = this.mode === 'play' && d > 1.1;
   }
@@ -236,10 +241,10 @@ class Game {
     const c = $('keys').querySelector('[data-k=KeyC]'); if (c) { c.classList.toggle('on', !!this.crouched); c.textContent = hid ? 'Hidden' : 'Crouch'; }
   }
   render() {
-    this.r.info.reset(); if (this.mode === 'battle' && this.battle) { this.battle.dress(this.pic.look, this.time); this.pic.draw(this.battle.scene, this.battle.camera); return; }
-    const c = this.camera; c.updateMatrixWorld(); const u = this.water.material.uniforms; u.eye.value.setFromMatrixPosition(c.matrixWorld); this.sky.position.set(u.eye.value.x, 0, u.eye.value.z); this.grass.follow(c); this.grass.visible = this.mode !== 'sail' && this.mode !== 'title'; sortWoods(c.position, this.dense);
+    this.r.info.reset(); if (this.mode === 'battle' && this.battle) { cut.who = null; this.battle.dress(this.pic.look, this.time); this.pic.draw(this.battle.scene, this.battle.camera); return; }
+    const c = this.camera; c.updateMatrixWorld(); const u = this.water.material.uniforms; u.eye.value.setFromMatrixPosition(c.matrixWorld); this.sky.position.set(u.eye.value.x, 0, u.eye.value.z); this.grass.follow(c); this.grass.visible = this.mode !== 'sail' && this.mode !== 'title'; sortWoods(c.position, this.thinWoods || this.dense);
     if (this.mirror) { if (u.eye.value.y < 40 && !this.noMirror) this.mirror.draw(this.r, this.scene, c, [this.water, this.grass]); else u.hasMir.value = 0; }
-    this.pic.draw(this.scene, c); if (this.mode !== 'title') this.ui.marks(this.marks, c, innerWidth, innerHeight);
+    cut.who = this.mode === 'play' ? this.player : null; this.pic.draw(this.scene, c); if (this.mode !== 'title') this.ui.marks(this.marks, c, innerWidth, innerHeight);
   }
 }
 

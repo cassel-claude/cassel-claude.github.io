@@ -36,14 +36,17 @@ export const bumpGLSL = `
 vec3 bump(vec3 N,vec3 P,vec2 uv,vec2 n){vec3 a=dFdx(P),b=dFdy(P);vec2 c=dFdx(uv),d=dFdy(uv);vec3 p=cross(b,N),q=cross(N,a);vec3 T=p*c.x+q*d.x,B=p*c.y+q*d.y;float m=max(dot(T,T),dot(B,B));if(m<1e-14)return N;float s=inversesqrt(m);return normalize(T*s*n.x+B*s*n.y+N);}`;
 
 // Everything built from code shares this: colour per vertex, surface per layer.
+// Posts and rails between the camera and the player are thinned out, so he is never hidden behind a pillar.
+export const cut = { who: null, at: { value: new THREE.Vector4() }, foot: { value: 0 } };
+const cutGLSL = touch ? '' : 'if(cutAt.w>0.&&vViewPosition.z<cutAt.w-.55&&vWp.y>cutFoot+.3){float cr=length((gl_FragCoord.xy-cutAt.xy)*vec2(1.5,1.))/cutAt.z;if(fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>smoothstep(.55,1.05,cr)*1.02+.0)discard;}';
 export function surface(opt = {}) {
   const { bumpy = 1, uniforms = {}, vertex = '', fragment = '', key = '', decl = '', lights = '', ...rest } = opt;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, ...rest });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { sC: { value: TEX.surfC }, sN: { value: TEX.surfN } }, uniforms);
+    Object.assign(s.uniforms, { sC: { value: TEX.surfC }, sN: { value: TEX.surfN }, cutAt: cut.at, cutFoot: cut.foot }, uniforms);
     s.vertexShader = 'attribute float layer;varying vec2 vT;varying float vL;varying vec3 vWp;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvT=uv;vL=layer;').replace('#include <project_vertex>', `${vertex}\n#include <project_vertex>\nvec4 wq=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvWp=(modelMatrix*wq).xyz;`);
-    s.fragmentShader = `uniform highp sampler2DArray sC,sN;varying vec2 vT;varying float vL;varying vec3 vWp;${decl}${noiseGLSL}${bumpGLSL}\n` + s.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>\nvec3 uL=vec3(vT,floor(vL+.5));vec3 tc=texture(sC,uL).rgb,tn=texture(sN,uL).rgb;diffuseColor.rgb*=min(tc*4.1,vec3(3.));diffuseColor.rgb*=.84+.3*ns(vWp.xz*.35+vWp.y*.4);${fragment}`)
+    s.fragmentShader = `uniform highp sampler2DArray sC,sN;varying vec2 vT;varying float vL;varying vec3 vWp;uniform vec4 cutAt;uniform float cutFoot;${decl}${noiseGLSL}${bumpGLSL}\n` + s.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${cutGLSL}vec3 uL=vec3(vT,floor(vL+.5));vec3 tc=texture(sC,uL).rgb,tn=texture(sN,uL).rgb;diffuseColor.rgb*=min(tc*4.1,vec3(3.));diffuseColor.rgb*=.84+.3*ns(vWp.xz*.35+vWp.y*.4);${fragment}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=roughness*clamp(tn.b,.25,1.);')
       .replace('#include <normal_fragment_maps>', `normal=bump(normal,-vViewPosition,vT,(tn.xy*2.-1.)*${bumpy.toFixed(2)});`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${lights}`);
@@ -71,12 +74,15 @@ export class Picture {
         for(int i=0;i<${touch ? 7 : 13};i++){float f=(float(i)+.5)/${touch ? '7.' : '13.'};float w=a+float(i)*2.39996;vec2 q=(floor((c+vec2(cos(w),sin(w)*asp)*R*f)/px)+.5)*px;vec3 v=vp(q)-P;float e=dot(v,v);o+=max(dot(v,N)-.012*-P.z*.12-.02,0.)/(e+.05)*step(e,2.6);}
         o=1.-o*${touch ? '.36' : '.2'}*smoothstep(170.,60.,-P.z);gl_FragColor=vec4(vec3(clamp(o,0.,1.)),1.);}`);
     this.mLit = pass({ c: this.main.texture, d: this.main.depthTexture, ao: this.ao.texture, ip: M(), iv: M(), eye: new THREE.Vector3(), apx: V2(), sun: this.look.sun, fogC: this.look.fog, sunC: this.look.sunFog, dens: 0, fall: 0, base: 0 }, `uniform sampler2D c,ao;uniform mat4 iv;uniform vec3 eye,sun,fogC,sunC;uniform vec2 apx;uniform float dens,fall,base;${rebuild}
+      vec4 hz(vec2 q,float z){if(z>=1.)return vec4(fogC,0.);vec3 D=(iv*vec4(vp(q),1.)).xyz-eye;float L=length(D);vec3 V=D/max(L,.001);
+        // haze thins with height: integrate an exponential layer along the ray
+        float f=fall*V.y,opt=dens*exp(-fall*max(eye.y-base,0.))*(abs(f)>1e-5?(1.-exp(-clamp(L*f,-30.,30.)))/f:L),g=max(dot(V,sun),0.);return vec4(fogC+sunC*(pow(g,6.)*.5+pow(g,40.)*.35),clamp(1.-exp(-max(opt,0.)),0.,1.));}
       void main(){vec3 k=max(texture2D(c,u).rgb,0.);float z=texture2D(d,u).r;
-        if(z<1.){vec3 P=vp(u);float s=0.,w=0.;for(int x=-1;x<=2;x++)for(int y=-1;y<=2;y++){vec2 q=u+(vec2(x,y)-.5)*apx;float dz=abs(vp(q).z-P.z);float g=1./(1.+dz*dz*9.);s+=texture2D(ao,q).r*g;w+=g;}s/=max(w,.001);float l=dot(k,vec3(.3,.6,.1));k*=mix(s,1.,smoothstep(.6,3.,l)*.7);
-          vec3 W=(iv*vec4(P,1.)).xyz,D=W-eye;float L=length(D);vec3 V=D/max(L,.001);
-          // haze thins with height: integrate an exponential layer along the ray
-          float ey=max(eye.y-base,0.),dy=V.y;float f=fall*dy;float opt=dens*exp(-fall*ey)*(abs(f)>1e-5?(1.-exp(-clamp(L*f,-30.,30.)))/f:L);float a=1.-exp(-max(opt,0.));
-          float g=max(dot(V,sun),0.);k=mix(k,fogC+sunC*(pow(g,6.)*.5+pow(g,40.)*.35),clamp(a,0.,1.));}
+        if(z<1.){vec3 P=vp(u);float s=0.,w=0.;for(int x=-1;x<=2;x++)for(int y=-1;y<=2;y++){vec2 q=u+(vec2(x,y)-.5)*apx;float dz=abs(vp(q).z-P.z);float g=1./(1.+dz*dz*9.);s+=texture2D(ao,q).r*g;w+=g;}s/=max(w,.001);float l=dot(k,vec3(.3,.6,.1));k*=mix(s,1.,smoothstep(.6,3.,l)*.7);}
+        // a smoothed edge pixel holds a near thing and a far one but only one depth: find both and haze it by how much of each it shows
+        vec2 e=1./vec2(textureSize(d,0)),qn=u,qf=u;float zn=z,zf=z;for(int i=0;i<8;i++){vec2 q=u+vec2(i==0||i>5?1.:i>1&&i<5?-1.:0.,i<3?1.:i==3||i==7?0.:-1.)*e;float y=texture2D(d,q).r;if(y<zn){zn=y;qn=q;}if(y>zf){zf=y;qf=q;}}
+        vec4 H=hz(u,z);if((1.-zn)>(1.-zf)*1.25){vec4 A=hz(qn,zn),B=hz(qf,zf);if(abs(A.a-B.a)>.02){vec3 a=texture2D(c,qn).rgb,b=texture2D(c,qf).rgb,s=a-b;float m=clamp(dot(k-b,s)/max(dot(s,s),1e-5),0.,1.);H=vec4(mix(B.rgb*B.a,A.rgb*A.a,m)/max(mix(B.a,A.a,m),1e-4),mix(B.a,A.a,m));}}
+        k=mix(k,H.rgb,H.a);
         gl_FragColor=vec4(k,1.);}`);
     this.mDown = pass({ c: null, px: V2(), first: 0 }, `uniform sampler2D c;uniform vec2 px;uniform float first;vec3 s(vec2 o){vec3 k=texture2D(c,u+o*px).rgb;return first>.5?min(k,vec3(18.)):k;}
       void main(){vec3 k=s(vec2(0.))*.25+(s(vec2(-1.,-1.))+s(vec2(1.,-1.))+s(vec2(-1.,1.))+s(vec2(1.,1.)))*.125+(s(vec2(-2.,0.))+s(vec2(2.,0.))+s(vec2(0.,-2.))+s(vec2(0.,2.)))*.0625;gl_FragColor=vec4(k,1.);}`);
@@ -101,7 +107,7 @@ export class Picture {
   }
   go(m, to) { this.q.material = m; this.r.setRenderTarget(to); this.r.render(this.sc, this.cam); }
   draw(scene, cam) {
-    const r = this.r, L = this.look; r.setRenderTarget(this.main); r.render(scene, cam);
+    const r = this.r, L = this.look; r.setRenderTarget(this.main); cut.at.value.w = 0; if (cut.who) { const p = cut.who, v = this.v.set(p.x, p.y + 1, p.z).applyMatrix4(cam.matrixWorldInverse), z = -v.z; v.applyMatrix4(cam.projectionMatrix); if (z > 1) { cut.at.value.set((v.x * 0.5 + 0.5) * this.w, (v.y * 0.5 + 0.5) * this.h, 0.5 * this.h * cam.projectionMatrix.elements[5] * 1.15 / z, z); cut.foot.value = p.y; } } r.render(scene, cam); cut.at.value.w = 0;
     const A = this.mAO.uniforms; A.ip.value.copy(cam.projectionMatrixInverse); A.px.value.set(1 / this.w, 1 / this.h); A.k.value = 0.62 * cam.projectionMatrix.elements[5]; this.go(this.mAO, this.ao);
     const U = this.mLit.uniforms; U.ip.value.copy(cam.projectionMatrixInverse); U.iv.value.copy(cam.matrixWorld); U.eye.value.setFromMatrixPosition(cam.matrixWorld); U.apx.value.set(1 / this.ao.width, 1 / this.ao.height); U.dens.value = L.dens; U.fall.value = L.fall; U.base.value = L.base; this.go(this.mLit, this.lit);
     let src = this.lit; this.down.forEach((t, i) => { const D = this.mDown.uniforms; D.c.value = src.texture; D.px.value.set(1 / src.width, 1 / src.height); D.first.value = i ? 0 : 1; this.go(this.mDown, t); src = t; });

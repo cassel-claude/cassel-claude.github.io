@@ -51,6 +51,8 @@ function raw(x, z) {
     if (di > 10) hi += smooth(10, i.r * 0.9, di) * i.hill * (0.6 + 0.8 * fbm(x * 0.05, z * 0.05, 3));
     if (hi > h) { h = hi; shore = di; }
   }
+  // the bay's two arms run down into the sea before the map ends
+  const arm = smooth(516, 462, Math.abs(x) + (fbm(z * 0.02, 7.7, 3) - 0.5) * 44); if (arm < 1) h = h * arm - 9 * (1 - arm);
   for (const k in PLACES) {
     const p = PLACES[k];
     if (!p.r) continue;

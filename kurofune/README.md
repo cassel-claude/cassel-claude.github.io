@@ -34,6 +34,8 @@ The setting follows the history of William Adams, the English pilot who reached 
 
 `{word}` in a Japanese line marks a learnable word; `{kuru:kita}` shows an inflected form of one.
 
+If frames take too long, the game gives up sharpness, reflections, shadow detail and grass in steps (`ease()` in `js/main.js`).
+
 Tests: `node --test kurofune/tests/*.mjs`. Add `?debug` to the address to get the running game as `window.game`, and `?touch` to force the touch controls and the lighter picture phones get.
 
 Three.js r170 is vendored under the MIT licence. Sources and licences for everything borrowed are in [`CREDITS.md`](CREDITS.md).

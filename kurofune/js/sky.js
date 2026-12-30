@@ -29,7 +29,7 @@ void main(){vec3 v=normalize(d);float e=v.y;float s=max(dot(v,sun),0.);
     float light=clamp(.62-sh*2.6,0.,1.);vec3 lit=mix(zen*1.25+hor*.35,sc*power*.30+hor*.55,light);lit+=sc*power*pow(s,7.)*.55*(1.-den);
     lit=mix(lit,vec3(.085,.105,.125)*(1.1-sh*3.),storm);c=mix(c,lit,den*thin*mix(.86,1.,storm));
     float ci=f5(vec2(w.x*.5+w.y*.22,w.y*2.1)*.62+vec2(t*.002,9.));c=mix(c,sc*power*.26+hor*.62,smoothstep(.5,.86,ci)*thin*(1.-den)*(1.-storm)*.5*(1.-night*.7));
-    ${forLight ? '' : 'c+=mix(sc*26.,vec3(1.5,1.6,1.8),night)*disc*(1.-den*.93)*(1.-storm);'}
+    ${forLight ? '' : 'c+=mix(sc*26.,vec3(1.5,1.6,1.8),night)*(disc+pow(s,1400.)*.05)*(1.-den*.72)*(1.-storm);'}
   }
   ${forLight ? '' : `// far ranges to the north, each paler than the last
   float a=atan(v.x,-v.z),n=smoothstep(-.7,.15,-v.z/max(length(v.xz),.001))*far;
@@ -38,6 +38,10 @@ void main(){vec3 v=normalize(d);float e=v.y;float s=max(dot(v,sun),0.);
   gl_FragColor=vec4(max(c,0.),1.);}`;
 const dome = (light) => { const m = new THREE.Mesh(new THREE.SphereGeometry(light ? 50 : 1300, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: U, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: frag(light) })); m.frustumCulled = false; m.renderOrder = -10; return m; };
 export const makeSky = () => dome(false);
+
+// How dark it is for whoever is looking for you. Kept apart from the light, so repainting the sky never changes the rules.
+const DARK = [[0, 1], [4.6, 1], [6, 0.15], [8.5, 0], [15, 0], [17.6, 0.1], [19, 0.7], [20.2, 1], [24, 1]];
+export function darkness(h) { h = ((h % 24) + 24) % 24; let i = 0; while (DARK[i + 1][0] < h) i++; const a = DARK[i], b = DARK[i + 1]; return lerp(a[1], b[1], (h - a[0]) / (b[0] - a[0])); }
 
 const wash = C(0.075, 0.093, 0.11);
 export function setHour(h, storm = 0) {

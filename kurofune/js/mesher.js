@@ -21,7 +21,7 @@ export const tint = (m, c) => ({ ...m, c });
 
 const _v = V(0, 0, 0), _c = new THREE.Color(), _a = V(0, 0, 0), _b = V(0, 0, 0), _n = V(0, 0, 0);
 export class Mesher {
-  constructor(seed = 1) { this.p = []; this.c = []; this.t = []; this.l = []; this.g = []; this.m = new THREE.Matrix4(); this.r = rng(seed); this.vary = 0.05; this.sm = 0; this.nsm = 0; }
+  constructor(seed = 1) { this.p = []; this.c = []; this.t = []; this.l = []; this.g = []; this.m = new THREE.Matrix4(); this.r = rng(seed); this.vary = 0.05; this.sm = 0; this.nsm = 0; this.lids = []; }
   at(x, y, z, ry, fn, rx = 0, rz = 0) {
     const old = this.m.clone();
     this.m.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).setPosition(x, y, z));
@@ -65,6 +65,7 @@ export class Mesher {
   }
   // Four roof slopes between an outer and an inner rectangle: sagging, with corners that lift.
   slopes(x, y, z, W0, D0, W1, D1, h, col, { curve = 1.35, lift = 0.35, thick = 0.14, under = MAT.planksDark, edge = null, nx = 10, nt = 5, sides = [0, 1, 2, 3] } = {}) {
+    if (W0 > 1.4) this.lids.push({ inv: this.m.clone().invert(), x, y, z, W0, D0, W1, D1, h, curve, thick });
     const s = col.s, P = (side, u, t, dn) => { const W = W0 + (W1 - W0) * t, D = D0 + (D1 - D0) * t, yy = y + h * Math.pow(t, curve) + lift * Math.pow(Math.abs(u), 3.2) * (1 - t) * (1 - t) - dn; return side === 0 ? V(x + u * W, yy, z + D) : side === 1 ? V(x + W, yy, z - u * D) : side === 2 ? V(x - u * W, yy, z - D) : V(x - W, yy, z + u * D); };
     for (const k of sides) {
       const run = Math.hypot(k % 2 ? W0 - W1 : D0 - D1, h), w = k % 2 ? D0 : W0, w1 = k % 2 ? D1 : W1, uv = (u, t) => [u * (w + (w1 - w) * t) * s, t * run * s];
@@ -77,7 +78,7 @@ export class Mesher {
   // Hip-and-gable tiled roof with ridges, end tiles and rafters.
   tiled(x, y, z, w, d, h, { over = 1.1, lift = 0.35, col = MAT.tile, gable = MAT.plaster, wood = MAT.beamDark, small = false } = {}) {
     const W0 = w / 2 + over, D0 = d / 2 + over, h1 = h * 0.42, W1 = w / 2 - 0.35, D1 = Math.max(0.5, d * 0.3), cap = tint(MAT.lacquer, 0x40484d), P = this.slopes(x, y, z, W0, D0, W1, D1, h1, col, { lift, edge: tint(MAT.beamDark, 0x33383b), thick: 0.16 });
-    const g = 0.35, H = h - h1; // upper gable
+    const g = 0.35, H = h - h1; if (W0 > 1.4) this.lids.push({ inv: this.m.clone().invert(), x, y: y + h1, z, W0: W1 + g, D0: D1, W1: W1 + g - 0.01, D1: 0.05, h: H, curve: 1.18, thick: 0.16 }); // upper gable
     for (const f of [1, -1]) this.smooth(() => { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const q = (t) => [y + h1 + H * Math.pow(t, 1.18), z + f * D1 * (1 - t)], X = (u) => x + f * (u * 2 - 1) * (W1 + g), [ya, za] = q(j / 4), [yb, zb] = q((j + 1) / 4), L = Math.hypot(D1, H) * col.s; this.quad(V(X(i / 4), ya, za), V(X((i + 1) / 4), ya, za), V(X((i + 1) / 4), yb, zb), V(X(i / 4), yb, zb), col, [[X(i / 4) * col.s, (j / 4) * L], [X((i + 1) / 4) * col.s, (j / 4) * L], [X((i + 1) / 4) * col.s, ((j + 1) / 4) * L], [X(i / 4) * col.s, ((j + 1) / 4) * L]]); } });
     for (const f of [1, -1]) { const X = x + f * (W1 - 0.02), a = V(X, y + h1, z + f * D1 * 0.94), b = V(X, y + h1, z - f * D1 * 0.94), c = V(X, y + h - 0.12, z); this.tri(a, b, c, gable); for (const e of [a, b]) this.rod(V(x + f * (W1 + g), e.y, e.z * 1), V(x + f * (W1 + g), c.y + 0.05, z), small ? 0.05 : 0.09, wood, 4); this.box(X + f * 0.03, y + h1 + H * 0.25, z, 0.06, H * 0.12, D1 * 1.1, wood); }
     const rr = small ? 0.11 : 0.17; this.box(x, y + h - 0.06, z, (W1 + g) * 2, rr * 1.7, rr * 1.7, cap); this.tube([V(x - W1 - g - 0.05, y + h + rr * 1.7, z), V(x + W1 + g + 0.05, y + h + rr * 1.7, z)], rr * 0.9, 7, cap); for (const f of [1, -1]) this.blob(x + f * (W1 + g + 0.02), y + h + rr, z, rr * 2, cap, 1.25, 0.08, 1, 0.45, 1);

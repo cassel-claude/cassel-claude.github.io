@@ -276,4 +276,10 @@ export function addBuildings(scene) {
   scene.add(st.mesh()); scene.add(new THREE.Mesh(gl.geometry(), glow));
 }
 export function lampHour(night, storm) { const k = Math.max(night, storm * 0.8); glow.color.setScalar(lerp(0.9, 3.4, k)); lampGlow.value = lerp(0, 1.5, k); }
+// Is this point inside a roof? Only the camera asks, so it never ends up in the thatch.
+export function inRoof(x, y, z) {
+  for (const k of st.lids) { const e = k.inv.elements, a = Math.abs(e[0] * x + e[4] * y + e[8] * z + e[12] - k.x), c = Math.abs(e[2] * x + e[6] * y + e[10] * z + e[14] - k.z); if (a > k.W0 + 0.2 || c > k.D0 + 0.2) continue;
+    const t = Math.min(1, Math.max(0, Math.min((k.W0 - a) / (k.W0 - k.W1), (k.D0 - c) / (k.D0 - k.D1)))), top = k.y + k.h * Math.pow(t, k.curve), q = e[1] * x + e[5] * y + e[9] * z + e[13]; if (q > top - k.thick - 0.24 && q < top + 0.3) return true; }
+  return false;
+}
 export const builtSize = () => st.p.length / 9;
