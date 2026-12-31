@@ -1,0 +1,4 @@
+fell.woff2, fell-italic.woff2: IM Fell English, by Igino Marini. SIL Open Font License 1.1.
+brush.woff2: Yuji Syuku, by Kinuta Font Factory. SIL Open Font License 1.1.
+All three are subsets from Google Fonts. brush.woff2 holds only the characters the game uses:
+if you add a word with a new kanji, fetch the subset again or that character falls back to a system font.

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kurofune</title>
+<meta name="claude:search" content="A playable 3D stealth and sailing adventure set in Japan in 1600. You arrive by storm as a foreign ship's pilot, learn Japanese word by word, catch your interpreter's lies, sneak or fight your way into a castle, sail a bay full of patrol boats, and decide the battle of Sekigahara with the secrets you gather. Fully voiced in Japanese and English. Browser game, open world, spy game, samurai game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Game view"></canvas>
+
+<div id="hud" hidden>
+  <div id="task"><p id="taskText"></p><p id="taskSub"></p><p id="taskSide"></p></div>
+  <div id="status"><span id="hour"></span><span id="wind" hidden><i id="windArrow"></i><span id="windText"></span></span><span id="arm"></span><span id="body"></span></div>
+  <div id="marks"></div>
+  <div id="seen" hidden></div>
+  <p id="caption" aria-live="polite" hidden></p>
+  <button id="prompt" hidden></button>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="sailbar" hidden><span id="sailText"></span><span id="hullText"></span></div>
+</div>
+
+<div id="pad" hidden>
+  <div id="stick"><i></i></div>
+  <div id="keys"></div>
+</div>
+<button id="open" hidden aria-label="Open journal">帳</button>
+
+<section id="talk" hidden>
+  <h2 id="who"></h2>
+  <div id="jp"></div>
+  <p id="en"></p>
+  <div id="via" hidden><b id="viaWho">Shino</b><span id="viaText"></span></div>
+  <p id="bent" hidden>That is not what was said.</p>
+  <div id="choices"></div>
+  <button id="next">Continue</button>
+</section>
+
+<section id="journal" hidden>
+  <header><nav id="tabs"></nav><button class="voice" aria-pressed="true">Voices: on</button><button id="close">Close</button></header>
+  <div id="page"></div>
+</section>
+
+<div id="battle" hidden>
+  <div id="names"></div><p id="bclock"></p><p id="btext" aria-live="polite"></p>
+  <div id="bar"><i id="barE"></i><i id="barW"></i></div><p id="barText"></p>
+  <div id="orders"></div>
+</div>
+
+<div id="shade" hidden><div id="shadeText"></div><button id="shadeNext" hidden>Continue</button></div>
+
+<main id="title">
+  <div id="plate">
+    <p class="kanji" aria-hidden="true">黒船</p>
+    <div>
+      <h1>Kurofune</h1>
+      <p>Japan, autumn 1600. You are a ship's pilot with no ship, no friends and no words. Two armies are gathering. Listen carefully.</p>
+      <div class="row"><button id="start">Begin</button><button id="resume" hidden>Continue</button><button class="voice" aria-pressed="true">Voices: on</button></div>
+      <p id="load">Loading the bay…</p>
+      <details><summary>Controls</summary>
+        <p id="help"></p>
+      </details>
+    </div>
+  </div>
+</main>
+<noscript>This game needs JavaScript and WebGL.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
