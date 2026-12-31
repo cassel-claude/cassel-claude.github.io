@@ -32,6 +32,9 @@ CAST = {
     'captain2': dict(mix='jm_kumo:.55+bm_lewis:.45', size=1.05, pace=.92),
     'watchman1': dict(mix='jm_kumo:.6+am_michael:.4', size=.98, pace=.95),
     'watchman2': dict(mix='jm_kumo:.55+am_echo:.45', size=1.06, pace=.95),
+    'jin': dict(mix='jm_kumo:.6+em_santa:.4', size=.91, pace=.82, age=.8),
+    'joost': dict(mix='am_santa:.5+bm_fable:.5', size=.97, pace=.93, age=.35),
+    'ronin': dict(mix='jm_kumo:.5+am_fenrir:.5', size=.92, pace=.95),
     'fisher': dict(mix='jm_kumo:.6+am_puck:.4', size=1.02, pace=.95),
     'farmer': dict(mix='jm_kumo:.5+em_santa:.5', size=.93, pace=.88, age=.4),
     'wife': dict(mix='jf_tebukuro:.4+jf_gongitsune:.6', size=.96, pace=.92),
@@ -151,7 +154,7 @@ def main():
             else: os.remove(f); m = {**old, 'tries': tries}
             json.dump(m, open(f'{work}/{k}.json', 'w'), ensure_ascii=False)
     elif job == 'pack': # one file for each part of the game, every recording a complete MP3 of its own
-        out = sys.argv[4]; packs = {'sea': ('aside',), 'village': ('arrival', 'lesson', 'tane', 'overheard'), 'watch': ('hail', 'camp'), 'intrigue': ('sakuma', 'asides', 'letter', 'confront', 'report', 'padre', 'shino'), 'war': ('march', 'battle', 'field', 'ending')}
+        out = sys.argv[4]; packs = {'sea': ('aside',), 'village': ('arrival', 'lesson', 'tane', 'overheard'), 'watch': ('hail', 'camp'), 'intrigue': ('sakuma', 'asides', 'letter', 'confront', 'report', 'padre', 'shino'), 'war': ('march', 'battle', 'field', 'ending'), 'side': ('keeper', 'carter', 'crew', 'beg', 'finds', 'robbers')}
         clips = {}; enc = lambda k: subprocess.run(['ffmpeg', '-v', 'error', '-i', f'{work}/{k}.wav', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '48k', '-write_xing', '0', '-id3v2_version', '0', '-map_metadata', '-1', '-f', 'mp3', '-'], capture_output=True, check=True).stdout
         for p, (name, scenes) in enumerate(packs.items()):
             blob = b''

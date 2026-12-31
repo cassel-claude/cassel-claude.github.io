@@ -82,4 +82,4 @@ def main(h5, xml, rigfile, out):
     D = np.concatenate(data); D[:, :-3] = np.where(np.repeat(D[:, 3:-3:4] < 0, 4, 1), -D[:, :-3], D[:, :-3]); raw = np.round(D * 16000).astype('<i2').tobytes()
     open(out, 'w').write('// Made by tools/gait.py from recordings of people walking and running (Carnegie Mellon University motion capture database).\n// Per clip: v speed and s length of one full cycle, both in leg lengths; on: when each foot is down. Then 32 poses: a turn for each bone, and the hips.\nexport default ' + json.dumps(dict(n=N, bones=len(bones), clips=clips), separators=(',', ':'))[:-1] + ',data:\'' + base64.b64encode(raw).decode() + '\'};\n')
 
-main(*sys.argv[1:5])
+if __name__ == '__main__': main(*sys.argv[1:5])

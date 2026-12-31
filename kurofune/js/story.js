@@ -6,6 +6,8 @@ import { P, PIERS, zones } from './world.js';
 import { CHATTER, HAILS, LEAVES, WORDS, understood, wordsIn } from './language.js';
 import { sfx } from './audio.js';
 import { speaking } from './voice.js';
+import { jobs } from './jobs.js';
+import { touch } from './gfx.js';
 
 const c = P.castle, v = P.village, m = P.mission, w = P.camp;
 export const LETTER_A = ['{yama} de {matsu}. {teppo} no oto o {kiku:kiitara}, {nishi} o {uragiru}.', 'I will wait on the mountain. When I hear the guns, I will betray the west.'];
@@ -18,7 +20,7 @@ const CAMP_TALK = [
 ];
 const KEY_C = CAMP_TALK[2][1] + CAMP_TALK[3][1];
 
-export const newState = () => ({ stage: 'storm', log: [], intel: {}, given: {}, leaves: [], shino: 'with', caught: false, promise: false, disguise: false, taught: false, hour: 4.6, downs: 0, seenBy: 0, warned: false });
+export const newState = () => ({ stage: 'storm', log: [], intel: {}, given: {}, leaves: [], shino: 'with', caught: false, promise: false, disguise: false, taught: false, hour: 4.6, downs: 0, seenBy: 0, warned: false, arms: [], shots: 0, jacket: false, heavy: false, jobs: {} });
 
 export class Story {
   constructor(g) { this.g = g; this.talkClock = 3; this.campAt = 0; }
@@ -40,7 +42,7 @@ export class Story {
     this.capA = guard('captain', W([[-1.6, -3.4]]), 0.9, 'camp'); this.capB = guard('captain', W([[1.7, -3]]), -1.1, 'camp'); this.capA.sitter = this.capB.sitter = true;
     guard('camp', W([[-11, 12], [11, 12]]), 0, 'camp'); guard('camp', W([[18, 8], [19, -14], [0, -18], [19, -14]]), 0, 'camp'); guard('camp', W([[-19, 4], [-19, -14]]), 0, 'camp');
     guard('isle', [[200, 304], [200, 322], [186, 300]], 0, 'mission'); guard('isle', [[218, 306], [240, 310], [240, 326], [218, 312]], 0, 'mission'); guard('isle', [[224, 326.6]], 0.4, 'mission'); guard('isle', [[196, 250], [186, 276]], 0, 'mission');
-    this.stage(this.S.stage, true);
+    this.castJobs(scene); this.stage(this.S.stage, true);
   }
   place(id, x, z, ry = 0) { const p = this.g.people[id]; p.x = x; p.z = z; p.ry = ry; p.y = 99; p.y = this.g.floor(x, z); p.group.visible = x < 900; p.pose(0); }
   stage(s, quiet) { // moves the cast to where this part of the story needs them
@@ -58,11 +60,11 @@ export class Story {
       case 'ashore': return { text: 'Follow the shore east. There are people.', at: [v.x, v.z - 11] };
       case 'words': return { text: S.taught ? 'Learn enough words to follow a conversation.' : 'Find O-Tane, the old woman by the net racks.', sub: `${Math.min(k, 14)} of 14 words. Stand near people and listen. Search the hill shrine.`, at: S.taught ? (S.leaves.includes('shrine') ? [P.tea.x + 2, P.tea.z - 3] : [P.shrine.x, P.shrine.z]) : [v.x - 20, v.z + 18] };
       case 'sakuma': return { text: 'Meet the oil merchant, off the castle road.', at: [P.sakuma.x, P.sakuma.z] };
-      case 'castle': return { text: 'Take the letter from the records hall in Kurosaki castle.', sub: 'The west wall has fallen in one place. Go at night.', at: [c.x - 24, c.z - 24] };
+      case 'castle': return { text: 'Take the letter from the records hall in Kurosaki castle.', sub: 'The west wall has fallen in one place. Go at night. ' + (touch ? 'Rest passes the time.' : 'Press T to pass the time.'), at: [c.x - 24, c.z - 24] };
       case 'letter': return { text: 'Show the letter to Shino at the teahouse.', sub: 'Or read it yourself, if you can. It is in your journal.', at: [P.tea.x, P.tea.z - 2] };
       case 'report': return { text: 'Return to the oil merchant.', at: [P.sakuma.x, P.sakuma.z] };
       case 'bay': { const b = !has('B') ? 'Find Kikkawa\u2019s letter in the press-house on the padres\u2019 island. ' : '', d = !has('C') ? 'Listen to the captains at the watch camp. ' : ''; const done = !b && !d, deaf = has('C') && !understood(KEY_C, this.g.learn.known), left = [['shrine', 'at the hill shrine'], ['tea', 'at the teahouse'], ['barracks', 'in the castle yard'], ['mission', 'on the church step']].filter(([i]) => !S.leaves.includes(i)).map((l) => l[1]);
-        return { text: done ? 'You have both. Return to the oil merchant.' : b + d, sub: deaf ? `You do not yet understand what the captains said. ${left.length ? 'There are dictionary leaves ' + left.join(', ') + '.' : 'Keep listening to people.'}` : done ? '' : 'Your ship is at the village pier. The merchant will march with less, if you choose.', at: done ? [P.sakuma.x, P.sakuma.z] : !has('B') ? (this.g.mode === 'sail' ? [PIERS.mission.ship.x, PIERS.mission.ship.z] : this.g.player.z > 150 ? [230, 319] : [v.x, v.z + 44]) : [w.x, w.z - 2] }; }
+        return { text: done ? 'You have both. Return to the oil merchant.' : b + d, sub: !has('C') && (this.capA?.state === 'down' || this.capB?.state === 'down') ? 'The captains are out cold and will not be saying anything until tomorrow night.' : deaf ? `You do not yet understand what the captains said. ${left.length ? 'There are dictionary leaves ' + left.join(', ') + '.' : 'Keep listening to people.'}` : done ? '' : 'Your ship is at the village pier. The merchant will march with less, if you choose.', at: done ? [P.sakuma.x, P.sakuma.z] : !has('B') ? (this.g.mode === 'sail' ? [PIERS.mission.ship.x, PIERS.mission.ship.z] : this.g.player.z > 150 ? [230, 319] : [v.x, v.z + 44]) : [w.x, w.z - 2] }; }
       default: return { text: 'The bay is yours.', at: null };
     }
   }
@@ -79,7 +81,7 @@ export class Story {
     const g = this.g, p = g.people[id], who = p ? p.name : id, S = this.S, via = S.shino === 'gone' ? undefined : shino;
     if (p) p.talking = true;
     S.log.push({ who, jp, en, shino: via, bent: !!bent && !!via }); if (S.log.length > 60) S.log.shift();
-    await g.ui.line({ who, jp, en, shino: via, bent, by: id, p }); if (p) p.talking = false; g.learn.hear(jp); this.review();
+    await g.ui.line({ who, jp, en, shino: via, bent, by: p?.voice || id, p }); if (p) p.talking = false; g.learn.hear(jp); this.review();
   }
   async say(id, text) { const p = this.g.people[id]; if (p) p.talking = true; await this.g.ui.line({ who: p ? p.name : id, say: text, sayBy: id, p }); if (p) p.talking = false; }
   ask(who, text, opts) { return this.g.ui.choose(who, text, opts); }
@@ -111,10 +113,11 @@ export class Story {
       else if (S.caught && S.shino === 'with' && !['words', 'sakuma'].includes(S.stage)) yield ['Ask Shino about her lies', () => this.scene(() => this.confront())];
       else yield ['Speak to Shino', () => this.scene(() => this.shinoTalk())];
     }
+    yield* this.jobActions(near, by);
     if (by('padre')) yield ['Speak to Padre Duarte', () => this.scene(() => this.padre())];
     if (S.stage === 'castle' && near(c.x - 24, c.z - 24.4, 2.4)) yield ['Take the letter', () => this.takeA()];
     if (S.stage === 'bay' && !S.intel.B && near(230, 319.6, 2.4)) yield ['Take the letter', () => this.takeB()];
-    for (const f of g.fires) if (near(f.x, f.z, 2.8) && g.wanted <= 0 && S.stage !== 'ashore') { const night = g.hour > 19 || g.hour < 5; yield [night ? 'Sleep until dawn' : 'Wait for night', () => g.wait(night ? 6 : 20.5)]; }
+    for (const f of g.fires) if (near(f.x, f.z, 2.8) && g.wanted <= 0 && S.stage !== 'ashore') { const night = g.hour > 19 || g.hour < 5; yield [night ? 'Sleep until dawn' : 'Wait for night', () => g.passTime(night ? 6 : 20.5, f)]; }
   }
 
   // ---- scenes
@@ -140,8 +143,11 @@ export class Story {
       S.taught = true;
       await this.speak('tane', '{nanban} no {hito} mo, {mizu} o nomu ne.', 'So foreigners drink water too.');
       await this.g.ui.line({ who: 'O-Tane', say: 'She pushes a straw hat and a rain cape at you. Your height she cannot fix. Your hair she can hide.' });
-      S.disguise = true; this.g.setDisguise(true); this.g.ui.toast('Straw hat and cape. Watchmen will hail you before they chase you.', '\u7b20'); this.review(); return;
+      S.disguise = true; this.g.setDisguise(true); this.g.ui.toast('Straw hat and cape. Watchmen will hail you before they chase you.', '\u7b20');
+      await this.g.ui.line({ who: 'O-Tane', say: 'Then she pulls a staff off the net rack, longer than she is, and puts it in your hands. She mimes a dog. After that she mimes a watchman.' });
+      this.g.give('staff', 'A staff of white oak.'); this.g.ui.toast('Side work is listed in your journal. There is plenty to do by daylight.', '\u5e33'); this.review(); return;
     }
+    if (!S.jobs.wreck) { await this.speak('tane', '{fune} no mono ga {umi} kara {kuru:kita}.', 'Things from the ship came out of the sea.'); await this.g.ui.line({ who: 'O-Tane', say: 'She points west along the beach, past the place where you woke, and holds her hands apart: so big, and so big.' }); S.jobs.wreck = []; this.g.ui.toast('Wreckage on the western beach. Marked on your chart.', '\u6ce2'); return; }
     const L = [['{yoru} no {umi} wa {shizuka} da.', 'The sea at night is quiet.'], ['{hito} wa {shinu}. {umi} wa {shinu:shinanai}.', 'People die. The sea does not die.'], ['{asa} ga {kuru}. {fune} ga {iku}.', 'Morning comes. The boats go.'], ['Ano {onna} no {uso} o {kiku} na.', 'Do not listen to that woman\u2019s lies.'], ['{ikusa} ga {kuru}. {dare} o {tasukeru}?', 'War is coming. Who will you save?']];
     const l = L[(S.taneN = ((S.taneN ?? -1) + 1) % L.length)]; await this.speak('tane', l[0], l[1]);
   }
@@ -252,10 +258,10 @@ export class Story {
       if (d < 15 && calm) { this.campAt -= dt; if (this.campAt <= 0) { const i = this.campI ?? 0, l = CAMP_TALK[i]; g.ui.caption(l[0], l[1], l[2], 5, this.heard(i % 2 ? this.capB : this.capA, i % 2 ? 'captain2' : 'captain1')); S.log.push({ who: l[0] + ', watch camp', jp: l[1], en: l[2] }); g.learn.hear(l[1]); this.campI = i + 1; this.campAt = 5.4; if (this.campI === CAMP_TALK.length) { S.intel.C = true; sfx('learn'); g.ui.toast(understood(KEY_C, g.learn.known) ? 'Wakizaka will turn. You have the third secret.' : 'You heard it, but not all of it made sense. Learn more words.', '\u8033'); g.save(); } } return; }
       this.campI = 0; this.campAt = 1.2;
     }
-    this.talkClock -= dt; if (this.talkClock > 0 || g.wanted > 0 || speaking()) return;
+    this.tickJobs(dt); this.talkClock -= dt; if (this.talkClock > 0 || g.wanted > 0 || speaking()) return;
     let best, bd = 11;
     for (const q of Object.values(g.people)) if (q.folk) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = ['village', q]; } }
-    for (const q of g.guards) if (q.state === 'patrol' && q.sus < 0.3 && !q.sitter) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd + 2) { bd = d; best = ['guard', q]; } }
+    for (const q of g.guards) if (q.state === 'patrol' && q.sus < 0.3 && !q.sitter && !q.outlaw && !q.spar) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd + 2) { bd = d; best = ['guard', q]; } }
     if (!best) { this.talkClock = 0.6; return; }
     const pool = CHATTER[best[0]], useful = pool.filter((l) => wordsIn(l[0]).some((i) => !g.learn.known.has(i))), l = (useful.length ? useful : pool)[Math.floor(Math.random() * (useful.length || pool.length))];
     const q = best[1]; q.talking = true; g.ui.caption(q.name, l[0], l[1], 4.5, this.heard(q, q.guard ? this.watch(q) : q.kind)); setTimeout(() => { if (!speaking()) q.talking = false; }, 2400); g.learn.hear(l[0]); this.review(); this.talkClock = 6;
@@ -272,4 +278,5 @@ export class Story {
     else { g.ui.toast(i < 0 ? 'You said nothing. That was an answer.' : 'That was the wrong thing to say.', '\u5426', true); guard.raise(g); }
   }
 }
+Object.assign(Story.prototype, jobs);
 export { zones };

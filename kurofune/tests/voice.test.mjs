@@ -15,7 +15,7 @@ test('every spoken line in the story has a recording, and none is left over', ()
   assert.deepEqual(Object.keys(CLIPS).filter((k) => !ids.has(k)), []);
 });
 test('the narrator\u2019s asides are still what the game shows', () => {
-  const main = readFileSync(here('../js/main.js'), 'utf8'); for (const t of ASIDES) assert.ok(main.includes(t), t);
+  const main = readFileSync(here('../js/main.js'), 'utf8') + readFileSync(here('../js/brawl.js'), 'utf8'); for (const t of ASIDES) assert.ok(main.includes(t), t);
 });
 test('each recording is whole and begins with sound', () => {
   const packs = PACKS.map((p) => readFileSync(here(`../voice/${p}.mp3`))), end = PACKS.map(() => 0);

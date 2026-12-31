@@ -69,6 +69,7 @@ export class UI {
     page.replaceChildren(); page.scrollTop = 0;
     if (this.tab === 'now') {
       const o = this.g.story.objective(); page.append(el('h3', '', 'To do'), el('p', '', o.text)); if (o.sub) page.append(el('small', '', o.sub));
+      const J = this.g.story.sideWork(); if (J.length) { page.append(el('h3', '', 'Side work')); for (const j of [...J].sort((a, b) => ['on', 'new', 'done'].indexOf(a.state) - ['on', 'new', 'done'].indexOf(b.state))) { const d = el('div', 'said job ' + j.state); d.append(el('p', '', j.title + (j.state === 'done' ? ' (done)' : '')), el('small', '', j.text)); page.append(d); } page.append(el('small', '', (touch ? 'Rest' : 'T') + ' passes the time, anywhere quiet.')); }
       page.append(el('h3', '', 'Secrets')); const list = this.g.story.secrets(); if (!list.length) page.append(el('p', '', 'None yet.'));
       for (const s of list) { const d = el('div', 'said'); d.append(el('p', '', s.title)); if (s.jp) { const j = el('div', 'jp'); drawLine(j, s.jp, s.en, this.known); d.append(j); } if (s.note) d.append(el('small', '', s.note)); page.append(d); }
     } else if (this.tab === 'said') {
@@ -94,6 +95,7 @@ export class UI {
     for (const p of Object.values(PLACES)) if (p.name) { const [a, b] = at(p.x, p.z); const [al, dx, dy] = { 'Roadside teahouse': ['left', 11, 8], 'Oil merchant\u2019s camp': ['right', -11, -3], 'Kurosaki castle': ['left', 11, 2], 'Isohama village': ['right', -11, 14], 'Hill shrine': ['right', -11, 2] }[p.name] || ['center', 0, -12]; x.textAlign = al; x.strokeText(p.name, a + dx, b + dy); x.fillText(p.name, a + dx, b + dy); x.fillRect(a - 4, b - 4, 8, 8); }
     x.textAlign = 'center';
     const m = this.g.story.objective().at; if (m) { const [a, b] = at(m[0], m[1]); x.save(); x.translate(a, b); x.rotate(Math.PI / 4); x.fillStyle = '#b23320'; x.fillRect(-7, -7, 14, 14); x.strokeStyle = '#f1e8d2'; x.lineWidth = 2; x.strokeRect(-7, -7, 14, 14); x.restore(); }
+    for (const j of this.g.story.sideWork()) if (j.state !== 'done') { const [a, b] = at(...j.at); x.save(); x.translate(a, b); x.rotate(Math.PI / 4); x.fillStyle = j.state === 'on' ? '#c98a1e' : '#1b466f'; x.strokeStyle = '#f1e8d2'; x.lineWidth = 2; x.fillRect(-5, -5, 10, 10); x.strokeRect(-5, -5, 10, 10); x.restore(); }
     const p = this.g.mode === 'sail' ? this.g.ship : this.g.player, [a, b] = at(p.x, p.z), h = this.g.mode === 'sail' ? p.h : p.ry; x.save(); x.translate(a, b); x.rotate(-h); x.fillStyle = '#1d1714'; x.strokeStyle = '#f1e8d2'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, 13); x.lineTo(8, -9); x.lineTo(-8, -9); x.closePath(); x.fill(); x.stroke(); x.restore();
     if (this.g.S.stage !== 'storm' && this.g.mode !== 'sail') { const [s, t] = at(this.g.ship.x, this.g.ship.z); x.fillStyle = '#1d1714'; x.strokeStyle = '#f1e8d2'; x.lineWidth = 4; x.strokeText('Zeevalk', s + 34, t + 18); x.fillText('Zeevalk', s + 34, t + 18); }
     return c;
@@ -102,11 +104,12 @@ export class UI {
   // ---- marks floating over the world
   marks(list, cam, w, h) {
     while (this.pool.length < list.length) { const n = el('div'); $('marks').append(n); this.pool.push(n); }
+    if (!this.box || (this.boxAt = (this.boxAt || 0) + 1) % 30 === 0) this.box = $('task').getBoundingClientRect(); const box = this.box;
     this.pool.forEach((n, i) => {
       const m = list[i]; if (!m) { n.style.display = 'none'; return; }
       const v = m.pos.clone().project(cam); let x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h; const behind = v.z > 1;
-      if (m.kind === 'eye') { if (behind) { n.style.display = 'none'; return; } } else { if (behind) { x = w - x; y = h; } x = Math.min(w - 40, Math.max(40, x)); y = Math.min(h - 90, Math.max(100, y)); }
-      n.style.display = ''; n.className = m.kind; n.style.transform = `translate(${x | 0}px,${y | 0}px)`; if (m.kind === 'eye') { n.style.setProperty('--p', `${m.fill * 100}%`); n.style.setProperty('--c', m.hot ? '#b23320' : '#ecd592'); n.textContent = ''; } else n.textContent = m.text || '';
+      if (m.kind === 'eye' || m.kind === 'foe') { if (behind) { n.style.display = 'none'; return; } } else { if (behind) { x = w - x; y = h; } x = Math.min(w - 40, Math.max(40, x)); y = Math.min(h - 90, Math.max(100, y)); if (x < box.right + 26 && y < box.bottom + 18) y = box.bottom + 18; if (x > w - 72) y = Math.max(142, y); } // never on top of the words or the journal button
+      n.style.display = ''; n.className = m.kind; n.style.transform = `translate(${x | 0}px,${y | 0}px)`; if (m.kind === 'eye') { n.style.setProperty('--p', `${m.fill * 100}%`); n.style.setProperty('--c', m.hot ? '#b23320' : '#ecd592'); n.textContent = ''; } else if (m.kind === 'foe') { n.style.setProperty('--p', `${m.fill * 100}%`); n.classList.toggle('hot', m.hot); n.textContent = ''; } else n.textContent = m.text || '';
     });
   }
   tick() { if (this.capUntil && performance.now() > this.capUntil) { $('caption').hidden = true; this.capUntil = 0; } }

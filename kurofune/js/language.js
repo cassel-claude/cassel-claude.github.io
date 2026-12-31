@@ -12,6 +12,7 @@ export const WORDS = { // id: [romaji, writing, meaning]
   nishi: ['nishi', '西', 'west'], higashi: ['higashi', '東', 'east'], dare: ['dare', '誰', 'who'], doko: ['doko', '何処', 'where'], nani: ['nani', '何', 'what'],
   kuru: ['kuru', '来', 'come'], iku: ['iku', '行', 'go'], miru: ['miru', '見', 'see'], kiku: ['kiku', '聞', 'hear'], matsu: ['matsu', '待', 'wait'],
   korosu: ['korosu', '殺', 'kill'], shinu: ['shinu', '死', 'die'], tasukeru: ['tasukeru', '助', 'save'], kaesu: ['kaesu', '返', 'give back'],
+  katana: ['katana', '刀', 'sword'], utsu: ['utsu', '打', 'strike'], mamoru: ['mamoru', '守', 'guard'],
 };
 export const NEED = 3; // times a word must be heard before it sticks
 

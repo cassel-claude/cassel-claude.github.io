@@ -17,6 +17,8 @@ import { startAudio, tickAudio, sfx } from './audio.js';
 import { bindSwitch, preload, toggle } from './voice.js';
 import { BattleView } from './battle.js';
 import { air as airLight, makeFire, Puffs } from './fx.js';
+import { brawl } from './brawl.js';
+import { strengthMax } from './fight.js';
 
 const KEY = 'kurofune.v1', store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }, set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* private window: play on without saving */ } } };
 const V3 = THREE.Vector3;
@@ -39,11 +41,13 @@ function bindInput(g) {
     if (k === 'KeyJ' || k === 'Tab') g.ui.openJournal(); if (k === 'KeyM') g.ui.openJournal('map');
     keys.add(k); tap.add(k);
   });
+  let noLock = false; document.addEventListener('pointerlockerror', () => (noLock = true)); cv.addEventListener('contextmenu', (e) => e.preventDefault()); addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button === 2) keys.delete('Mouse2'); });
   addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
-  let drag = null; const sticks = new Map();
+  let drag = null, still = null; const sticks = new Map();
   cv.addEventListener('pointerdown', (e) => {
     startAudio(); if (g.mode === 'title') return;
-    if (e.pointerType === 'mouse') { if (g.mode !== 'battle' && !g.ui.busy) cv.requestPointerLock?.()?.catch?.(() => {}); drag = [e.clientX, e.clientY]; try { cv.setPointerCapture(e.pointerId); } catch { /* lock already took it */ } return; }
+    if (e.pointerType === 'mouse') { if (e.button === 2) { keys.add('Mouse2'); return; } if (document.pointerLockElement === cv) { if (e.button === 0) tap.add('Mouse0'); return; } // the first click takes the view; after that, clicks are blows
+      if (g.mode !== 'battle' && !g.ui.busy) cv.requestPointerLock?.()?.catch?.(() => (noLock = true)); drag = [e.clientX, e.clientY]; still = [e.clientX, e.clientY, e.timeStamp]; try { cv.setPointerCapture(e.pointerId); } catch { /* lock already took it */ } return; }
     const left = e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.35 && g.mode !== 'battle'; sticks.set(e.pointerId, { left, x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId);
   });
   cv.addEventListener('pointermove', (e) => {
@@ -51,17 +55,17 @@ function bindInput(g) {
     const s = sticks.get(e.pointerId); if (!s) return;
     if (s.left) { const dx = (e.clientX - s.x) / 52, dy = (e.clientY - s.y) / 52, m = Math.max(1, Math.hypot(dx, dy)); stick.x = dx / m; stick.y = dy / m; $('stick').firstElementChild.style.transform = `translate(${stick.x * 36}px,${stick.y * 36}px)`; } else { lookX += (e.clientX - s.x) * 1.7; lookY += (e.clientY - s.y) * 1.5; s.x = e.clientX; s.y = e.clientY; }
   });
-  const up = (e) => { drag = null; const s = sticks.get(e.pointerId); if (s?.left) { stick.x = stick.y = 0; $('stick').firstElementChild.style.transform = ''; } sticks.delete(e.pointerId); };
+  const up = (e) => { if (e.pointerType === 'mouse' && e.button === 0 && noLock && still && g.player.hold && Math.hypot(e.clientX - still[0], e.clientY - still[1]) < 6 && e.timeStamp - still[2] < 260) tap.add('Mouse0'); drag = still = null; const s = sticks.get(e.pointerId); if (s?.left) { stick.x = stick.y = 0; $('stick').firstElementChild.style.transform = ''; } sticks.delete(e.pointerId); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', (e) => { if (g.mode === 'battle') g.battle.zoom(e.deltaY * 0.0008); else g.zoom = clamp(g.zoom + e.deltaY * 0.001, 0.6, 1.7); }, { passive: true });
   $('prompt').onclick = () => tap.add('KeyE');
 }
 function padKeys(mode) { // thumb buttons for the current mode
-  const k = mode === 'sail' ? [['KeyW', 'More sail'], ['Space', 'Fire'], ['KeyS', 'Less sail'], ['KeyL', 'Lanterns']] : [['KeyC', 'Crouch'], ['KeyQ', 'Pebble'], ['KeyH', 'Straw hat'], ['KeyE', 'Act']];
-  $('keys').replaceChildren(...k.map(([code, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = code; b.onpointerdown = (e) => { e.preventDefault(); startAudio(); tap.add(code); }; return b; }));
+  const k = mode === 'sail' ? [['KeyW', 'More sail'], ['Space', 'Fire'], ['KeyS', 'Less sail'], ['KeyL', 'Lanterns']] : [['KeyF', 'Strike'], ['KeyR', 'Guard'], ['Arms', 'Weapon'], ['KeyC', 'Crouch'], ['KeyE', 'Act'], ['KeyQ', 'Pebble'], ['KeyH', 'Straw hat'], ['KeyT', 'Rest']];
+  $('keys').replaceChildren(...k.map(([code, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = code; b.onpointerdown = (e) => { e.preventDefault(); startAudio(); tap.add(code); if (code === 'KeyR') { keys.add(code); b.setPointerCapture?.(e.pointerId); } }; if (code === 'KeyR') b.onpointerup = b.onpointercancel = () => keys.delete(code); return b; }));
 }
 const SMOKE = new THREE.Color(0.62, 0.6, 0.58);
-const HELP = touch ? 'Left thumb moves; push all the way to run.\nRight thumb looks around.\nCrouch in tall grass to vanish.\nTurn the voices on or off in the journal.\nAt sea the left thumb steers and the buttons set sail.' : 'Move: W A S D. Look: mouse (click the view first).\nRun: Shift. Crouch: C. In tall grass, crouching hides you.\nAct: E. Pebble to distract: Q. Straw hat on or off: H.\nJournal: J. Chart: M. Voices on or off: V.\nAt sea: W and S set sail, A and D steer, Space fires the broadside you are looking along, L douses the lanterns.';
+const HELP = touch ? 'Left thumb moves; push all the way to run.\nRight thumb looks around.\nCrouch in tall grass to vanish.\nWeapon draws one. Strike hits. Hold Guard to stop a blow.\nRest passes the time.\nTurn the voices on or off in the journal.\nAt sea the left thumb steers and the buttons set sail.' : 'Move: W A S D. Look: mouse (click the view first).\nRun: Shift. Crouch: C. In tall grass, crouching hides you.\nAct: E. Pebble to distract: Q. Straw hat on or off: H.\nFight: click or F to strike, three in a row for a heavier third. Hold R or the right button to guard. 1 staff, 2 sword, 3 pistol, X puts it away. With the pistol, hold R to aim.\nPass the time: T, anywhere quiet.\nJournal: J. Chart: M. Voices on or off: V.\nAt sea: W and S set sail, A and D steer, Space fires the broadside you are looking along, L douses the lanterns.';
 
 // ---------------------------------------------------------------- the game
 class Game {
@@ -108,12 +112,12 @@ class Game {
   onLearn(id) { import('./language.js').then(({ WORDS }) => this.ui.toast(`${WORDS[id][0]}: ${WORDS[id][2]}`, WORDS[id][1])); sfx('learn'); }
 
   // ---- starting, saving
-  enter(mode) { this.mode = mode; $('title').hidden = true; $('hud').hidden = $('open').hidden = mode === 'battle'; $('pad').hidden = !touch || mode === 'battle'; $('sailbar').hidden = $('wind').hidden = mode !== 'sail'; padKeys(mode); this.player.group.visible = mode === 'play'; tap.clear(); keys.clear(); }
+  enter(mode) { this.mode = mode; if (mode !== 'play' && this.player.hold) { this.player.hold = null; this.player.next = null; this.guarding = this.player.guarding = false; } $('title').hidden = true; $('hud').hidden = $('open').hidden = mode === 'battle'; $('pad').hidden = !touch || mode === 'battle'; $('sailbar').hidden = $('wind').hidden = mode !== 'sail'; padKeys(mode); this.player.group.visible = mode === 'play'; tap.clear(); keys.clear(); }
   begin() {
-    this.S = newState(); this.learn = new Learner(); this.learn.onLearn = (id) => this.onLearn(id); this.setDisguise(false); this.story.stage('storm', true); this.hour = 5.1; this.stormT = 0; this.wind = { to: Math.PI + 0.1, force: 1.05 };
+    this.S = newState(); this.learn = new Learner(); this.learn.onLearn = (id) => this.onLearn(id); this.setDisguise(false); this.story.stage('storm', true); this.hour = 5.1; this.stormT = 0; this.readyToFight(); this.equip(); this.mendAll(); this.story.setJobs(); this.wind = { to: Math.PI + 0.1, force: 1.05 };
     Object.assign(this.ship, { x: -14, z: 548, h: Math.PI + 0.02, v: 7, sail: 2, hull: 10, dark: false }); this.yaw = Math.PI; this.pitch = 0.2; this.enter('sail');
   }
-  resume() { const o = this.old; this.S = { ...newState(), ...o.S }; this.learn = new Learner(o.learn); this.learn.onLearn = (id) => this.onLearn(id); this.hour = o.hour; Object.assign(this.ship, { x: o.ship[0], z: o.ship[1], h: o.ship[2], hull: o.ship[3], v: 0, sail: 0 }); this.setDisguise(this.S.disguise); this.story.stage(this.S.stage, true); this.put(o.at[0], o.at[1]); this.enter('play'); }
+  resume() { const o = this.old; this.S = { ...newState(), ...o.S }; this.learn = new Learner(o.learn); this.learn.onLearn = (id) => this.onLearn(id); this.hour = o.hour; Object.assign(this.ship, { x: o.ship[0], z: o.ship[1], h: o.ship[2], hull: o.ship[3], v: 0, sail: 0 }); this.setDisguise(this.S.disguise); this.S.jobs = { ...this.S.jobs }; this.readyToFight(); if (this.S.taught && !this.S.arms.includes('staff')) this.give('staff', 'O-Tane has left you a staff of white oak.'); this.equip(); this.loaded = this.S.shots > 0; this.mendAll(); this.story.setJobs(); this.story.stage(this.S.stage, true); this.put(o.at[0], o.at[1]); this.enter('play'); }
   save() { if (this.S.stage === 'storm') return; const p = this.mode === 'sail' ? this.lastLand || W.PIERS.village.land : this.player, s = this.mode === 'sail' ? { ...W.PIERS.village.ship, hull: this.ship.hull } : this.ship; this.lastSave = { S: this.S, learn: this.learn.toJSON(), hour: this.hour, at: [p.x, p.z], ship: [s.x, s.z, s.h, s.hull] }; store.set(this.lastSave); }
   put(x, z, ry) { const p = this.player; p.x = x; p.z = z; p.y = 99; p.y = this.floor(x, z); if (ry !== undefined) { p.ry = ry; this.yaw = ry; } p.speed = 0; }
   setDisguise(on) { this.player.disguise = !!on && this.S.disguise; if (this.straw) this.straw.visible = this.player.disguise; }
@@ -121,18 +125,18 @@ class Game {
   // ---- things that happen to you
   alarm(from) { sfx('alarm'); this.S.seenBy++; for (const k of this.guards) if (k !== from && k.state !== 'down' && k.state !== 'chase' && Math.hypot(k.x - from.x, k.z - from.z) < 17) k.tell(this.player.x, this.player.z); }
   hail(k) { this.story.hail(k); }
-  hurt() { this.strength--; this.mend = 0; this.hurtFlash = 1; sfx('hit'); if (this.strength <= 0) this.captured(); }
-  async captured() {
-    this.freeze = true; const p = this.player, castle = p.z < -60, east = p.x > 150 && p.z < 100; this.S.downs++;
-    await this.ui.shade('Taken', ['They tie your hands and argue over you until someone remembers that the lord wants the pilot alive.', castle ? 'You are walked to the castle road and kicked off it.' : 'You wake on the road with a sore head and all your words.'], 'Get up');
-    this.guards.forEach((k) => { k.state = 'patrol'; k.sus = 0; [k.x, k.z] = k.route[0]; k.hailed = -99; }); this.strength = 3; this.wanted = 0; this.hour = (this.hour + 2) % 24; this.freeze = false;
-    if (p.z > 150) this.put(W.PIERS.mission.land.x, W.PIERS.mission.land.z, 0); else if (east) this.put(184, -58, 1.5); else if (castle) this.put(24, -90, 1.5); else this.put(W.P.village.x, W.P.village.z + 6, 3); this.save();
+  hurt(by) { this.strength--; this.mend = 0; this.hurtFlash = 1; sfx('hit'); if (this.strength <= 0) this.captured(by); }
+  async captured(by) {
+    if (this.freeze) return; this.freeze = true; const p = this.player, robbed = by?.outlaw, castle = p.z < -60, east = p.x > 150 && p.z < 100; this.S.downs++;
+    p.move = null; p.head = undefined; if (p.hold) p.hold.want = 0; p.fall('back'); sfx('thud'); await this.pause(1.5);
+    if (robbed) await this.ui.shade('Robbed', ['They search you for rice, find none, and leave you in the ditch as a matter of principle.'], 'Get up'); else await this.ui.shade('Taken', ['They tie your hands and argue over you until someone remembers that the lord wants the pilot alive.', castle ? 'You are walked to the castle road and kicked off it.' : 'You wake on the road with a sore head and all your words.'], 'Get up');
+    this.guards.forEach((k) => { if (k.outlaw && k.state === 'down') return; k.recover(); [k.x, k.z] = k.route[0]; k.ry = k.homeRy; k.hailed = -99; }); this.readyToFight(); this.mendAll(); this.wanted = 0; this.hour = (this.hour + 2) % 24; this.freeze = false;
+    if (robbed) this.put(-38, -84, 1.7); else if (p.z > 150) this.put(W.PIERS.mission.land.x, W.PIERS.mission.land.z, 0); else if (east) this.put(184, -58, 1.5); else if (castle) this.put(24, -90, 1.5); else this.put(W.P.village.x, W.P.village.z + 6, 3); this.save();
   }
   boatAlarm() { sfx('alarm'); this.ui.caption('', null, 'A patrol boat has seen you. Outrun it, or give it a broadside.', 4); }
   arrows(b, d) { sfx('arrows'); if (Math.random() < lerp(0.85, 0.35, d / 62)) { this.ship.hull -= 1; this.hurtFlash = 0.6; this.puff(this.ship.x, 2.5, this.ship.z, 0.8, 0x33302c, 5); } if (this.ship.hull <= 0) this.foundered(); }
   async foundered() { if (this.sinking) return; this.sinking = true; this.freeze = true; await this.ui.shade('The Zeevalk founders', ['She fills from the bow. The fishermen of Isohama pull you out, and then, because wood is wood, they pull her out too.'], 'Breathe'); Object.assign(this.ship, { ...W.PIERS.village.ship, v: 0, sail: 0, hull: 7 }); this.patrols.forEach((b) => { b.state = 'patrol'; b.sus = 0; }); this.sinking = false; this.freeze = false; this.enter('play'); this.put(W.P.village.x, W.P.village.z + 30, 3); this.save(); }
   disturb(x, z) { this.later = { t: 14, x, z }; }
-  async wait(h) { this.freeze = true; await this.ui.shade(h > 12 ? 'Night' : 'Morning', [h > 12 ? 'You wait by the fire until the lamps are lit.' : 'You sleep. The surf does most of the talking.']); this.hour = h; this.strength = 3; this.guards.forEach((k) => { if (k.state === 'down' && h < 12) { k.state = 'patrol'; k.down = 0; } }); this.freeze = false; this.save(); }
   async landfall() {
     if (this.landed) return; this.landed = true; this.freeze = true; sfx('thunder');
     await this.ui.shade('Landfall', ['The mast goes first, then the noise, then the cold. Somebody is pulling you by the hair.', 'When you can see again there is sand, and it is not moving.'], 'Open your eyes');
@@ -144,7 +148,7 @@ class Game {
 
   // ---- one tick
   step(dt) {
-    this.time += dt; Person.eye = this.camera.position; const dl = this.look(); this.ui.tick();
+    if (this.slow > 0) { this.slow -= dt; dt *= 0.12; } this.time += dt; this.tickWaits(); Person.eye = this.camera.position; const dl = this.look(); this.ui.tick();
     if (this.mode === 'battle') { this.battle?.look(...dl); this.battle?.update(dt, innerWidth, innerHeight); tickAudio(dt, { surf: 0, wind: 0.12, tension: 0, quiet: true }); tap.clear(); return; }
     this.env(dt); const still = this.freeze || this.ui.busy;
     if (this.mode === 'title') { const a = Math.sin(this.time * 0.04) * 0.5 + 0.75, s = this.ship; this.camera.position.set(s.x + Math.sin(a) * 38, 7, s.z + 14 + Math.cos(a) * 38); this.camera.lookAt(s.x, 5.5, s.z + 2); if (innerWidth > innerHeight) this.camera.rotateY(0.3 + clamp((1150 - innerWidth) / 1300, 0, 0.3)); else this.camera.rotateX(-0.2); s.float(this.time, 1, dt); }
@@ -159,7 +163,7 @@ class Game {
   }
   look() { const x = lookX, y = lookY; lookX = lookY = 0; if (this.mode !== 'battle' && !this.ui.busy) { this.yaw -= x * 0.0027; this.pitch = clamp(this.pitch + y * 0.0022, -0.55, 1.15); } this.idleLook = x || y ? 0 : this.idleLook + 0.016; return [x, y]; }
   env(dt) {
-    if (this.S.stage !== 'storm' && this.mode !== 'title' && !this.ui.busy) this.hour = (this.hour + dt / 42) % 24;
+    if (this.passing) this.tickPassing(dt, tap); else if (this.S.stage !== 'storm' && this.mode !== 'title' && !this.ui.busy) { const was = this.hour; this.hour = (this.hour + dt / 42) % 24; if (was < 6 && this.hour >= 6) this.dawn(was); }
     if (this.S.stage === 'storm' && this.mode === 'sail') { this.storm = 1; this.amp = 3.1; if (Math.random() < dt * 0.13) { this.flash = 1; setTimeout(() => sfx('thunder'), 500); } } else if (this.mode === 'title') { this.storm = 0; this.amp = 1; }
     this.beacon.visible = this.storm > 0; airLight.t.value = this.time; this.campfires.visible = !this.storm; airLight.sun.value.copy(SKY.sunCol).multiplyScalar(SKY.power * 0.3); airLight.sky.value.copy(SKY.hor).lerp(SKY.zen, 0.35).multiplyScalar(0.95).addScalar(this.flash * 0.3);
     this.flash = damp(this.flash, 0, 5, dt); this.hurtFlash = damp(this.hurtFlash, 0, 2.5, dt);
@@ -169,27 +173,30 @@ class Game {
     const u = this.water.material.uniforms; u.t.value = this.time; u.amp.value = this.amp; u.night.value = SKY.night; u.storm.value = this.storm; u.power.value = SKY.power; u.ship.value.set(this.ship.x, this.ship.z, this.ship.h, this.ship.v || 0); airLight.t.value = this.time; air.k.value = 1 + this.storm * 1.6; if (this.mode === 'play') air.who.value.set(this.player.x, this.player.y, this.player.z); else air.who.value.y = -99;
     // four real lights serve whichever lamps are closest
     const on = smooth(0.25, 0.8, Math.max(SKY.night, 0)); if (on > 0) { if (!this.lampSort || this.time > this.lampSort) { this.lampSort = this.time + 0.5; this.closest = [...W.lamps].sort((a, b) => (a.x - f.x) ** 2 + (a.z - f.z) ** 2 - (b.x - f.x) ** 2 - (b.z - f.z) ** 2).slice(0, 4); } this.lampLights.forEach((l, i) => { const k = this.closest[i]; l.position.set(k.x, k.y + 0.4, k.z); l.intensity = on * (k.fire ? 26 : 12) * (0.92 + 0.08 * Math.sin(this.time * 11 + i * 4)); }); } else this.lampLights.forEach((l) => (l.intensity = 0));
+    if (this.muzzleT > 0) { this.muzzleT -= dt; const l = this.lampLights[0], p = this.player; l.position.set(p.x + Math.sin(p.ry) * 1.1, p.y + 1.6, p.z + Math.cos(p.ry) * 1.1); l.intensity = 90; }
     const L = this.pic.look, dawn = smooth(4.8, 6.2, this.hour) * smooth(9.4, 7, this.hour) + smooth(15.4, 17.4, this.hour) * smooth(19.4, 18, this.hour); L.fog = L.fog.copy(SKY.fog); L.sunFog.copy(SKY.sunFog); L.sun.copy(SKY.sunDir); L.dens = lerp(0.0011 + dawn * 0.0016 + SKY.night * 0.0012, 0.0062, this.storm); L.fall = lerp(0.03, 0.012, this.storm); L.exposure = SKY.exposure; L.warm = lerp(0.35 + dawn * 0.45, 0, Math.max(SKY.night, this.storm)); L.sat = lerp(0.97, 0.88, Math.max(SKY.night * 0.9, this.storm)); L.storm = this.storm; L.flash = this.flash; L.hurt = this.hurtFlash; L.night = SKY.night; L.t = this.time; L.rays = 0.7 + dawn * 1.3;
   }
 
   walkStep(dt) {
     const p = this.player, on = (...k) => k.some((c) => keys.has(c)); let mx = stick.x + (on('KeyD', 'ArrowRight') ? 1 : 0) - (on('KeyA', 'ArrowLeft') ? 1 : 0), my = -stick.y + (on('KeyW', 'ArrowUp') ? 1 : 0) - (on('KeyS', 'ArrowDown') ? 1 : 0); const mag = Math.min(1, Math.hypot(mx, my));
     if (tap.has('KeyC')) this.crouched = !this.crouched; const run = (on('ShiftLeft', 'ShiftRight') || Math.hypot(stick.x, stick.y) > 0.94) && mag > 0.5; if (run && !touch) this.crouched = false;
-    const bed = W.groundAt(p.x, p.z, p.y), swim = bed < -1.05, want = mag < 0.12 ? 0 : swim ? 2.1 : this.crouched ? 1.75 : run ? 6.3 : 3.2 * Math.max(0.45, mag); p.speed = damp(p.speed, want, 10, dt); p.crouch = damp(p.crouch, this.crouched && !swim ? 1 : 0, 12, dt); p.swim = damp(p.swim, swim ? 1 : 0, 6, dt);
-    if (mag > 0.12) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), dx = s * my - c * mx, dz = c * my + s * mx; p.ry += angDiff(p.ry, Math.atan2(dx, dz)) * (1 - Math.exp(-11 * dt)); this.dirX = dx / Math.hypot(dx, dz); this.dirZ = dz / Math.hypot(dx, dz); }
+    this.moving = mag > 0.12; if (this.moving) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), dx = s * my - c * mx, dz = c * my + s * mx, l = Math.hypot(dx, dz); this.dirX = dx / l; this.dirZ = dz / l; }
+    const hands = this.fists(dt, keys, tap), away = run && !p.move && !this.guarding && !(this.raise > this.time); if (away) { hands.face = undefined; hands.v = 1; p.ready = false; } if (tap.has('KeyT')) { this.rest(); return; }
+    const bed = W.groundAt(p.x, p.z, p.y), swim = bed < -1.05, want = mag < 0.12 ? 0 : swim ? 2.1 : this.crouched ? 1.75 : (run && hands.v === 1 ? 6.3 : 3.2 * Math.max(0.45, mag)) * hands.v; p.speed = damp(p.speed, want, 10, dt); p.crouch = damp(p.crouch, this.crouched && !swim ? 1 : 0, 12, dt); p.swim = damp(p.swim, swim ? 1 : 0, 6, dt);
+    if (hands.face !== undefined) { p.ry += angDiff(p.ry, hands.face) * (1 - Math.exp(-hands.quick * dt)); p.head = p.speed > 0.1 && this.dirX !== undefined ? Math.atan2(this.dirX, this.dirZ) : undefined; } else { p.head = undefined; if (this.moving) p.ry += angDiff(p.ry, Math.atan2(this.dirX, this.dirZ)) * (1 - Math.exp(-11 * dt)); }
     if (p.speed > 0.05 && this.dirX !== undefined) { const v = p.speed * dt, ox = p.x, oz = p.z, y0 = bed; const ok = (x, z) => { const g = W.groundAt(x, z, p.y); return g - y0 < 0.75 && !(g > y0 + 0.01 && slope(x, z) > 1.25 && g > 1.6 && Math.abs(g - height(x, z)) < 0.01); };
       const nx = p.x + this.dirX * v, nz = p.z + this.dirZ * v; if (ok(nx, nz)) { p.x = nx; p.z = nz; } else if (ok(nx, p.z)) p.x = nx; else if (ok(p.x, nz)) p.z = nz; W.resolve(p, 0.36, p.y); p.x = clamp(p.x, -400, 400); p.z = clamp(p.z, -330, 520); if (Math.hypot(p.x - ox, p.z - oz) < v * 0.2) p.speed *= 0.8; }
     const f = Math.max(W.groundAt(p.x, p.z, p.y), swim ? -1.15 + Math.sin(this.time * 1.8) * 0.06 : -1.15); p.y = f < p.y - 1.2 ? p.y - Math.min(p.y - f, 9 * dt) : damp(p.y, f, 16, dt); p.pose(dt);
     this.canBeSeen = true; const noise = noiseRadius({ speed: p.speed, crouch: p.crouch > 0.5 });
-    if (noise) for (const k of this.guards) if (k.state === 'patrol' && (W.inZone(p.x, p.z) || this.wanted > 0) && Math.hypot(k.x - p.x, k.z - p.z) < noise && Math.random() < dt * 1.6) k.tell(p.x, p.z);
+    if (noise) for (const k of this.guards) if (k.state === 'patrol' && (W.inZone(p.x, p.z) || this.wanted > 0 || k.outlaw) && Math.hypot(k.x - p.x, k.z - p.z) < noise && Math.random() < dt * 1.6) k.tell(p.x, p.z);
     if (p.speed > 2 && !swim) { this.foot = (this.foot || 0) + p.speed * dt; if (this.foot > 1.9) { this.foot = 0; sfx('step'); } }
-    const chased = this.guards.some((k) => k.state === 'chase'); if (chased) this.wanted = 4; else this.wanted = Math.max(0, this.wanted - dt); if (this.strength < 3 && !chased && (this.mend += dt) > 9) { this.strength++; this.mend = 0; }
+    const chased = this.guards.some((k) => k.state === 'chase' && !k.spar); if (chased) this.wanted = 4; else this.wanted = Math.max(0, this.wanted - dt); this.mend_(dt, chased);
     if (tap.has('KeyH')) { if (this.S.disguise) { this.setDisguise(!p.disguise); this.ui.toast(p.disguise ? 'Straw hat on.' : 'Straw hat off.'); } }
-    if (tap.has('KeyQ')) { const d = 13, x = p.x + Math.sin(this.yaw) * d, z = p.z + Math.cos(this.yaw) * d; this.balls.push({ x: p.x, y: p.y + 1.5, z: p.z, vx: Math.sin(this.yaw) * 13, vy: 4.6, vz: Math.cos(this.yaw) * 13, s: 0.09, t: 0, pebble: [x, z] }); }
+    if (tap.has('KeyQ') && !p.move) { const d = 13, x = p.x + Math.sin(this.yaw) * d, z = p.z + Math.cos(this.yaw) * d; this.balls.push({ x: p.x, y: p.y + 1.5, z: p.z, vx: Math.sin(this.yaw) * 13, vy: 4.6, vz: Math.cos(this.yaw) * 13, s: 0.09, t: 0, pebble: [x, z] }); }
     if (this.later && (this.later.t -= dt) < 0) { const k = this.guards.filter((q) => q.state === 'patrol' && !q.sitter).sort((a, b) => Math.hypot(a.x - this.later.x, a.z - this.later.z) - Math.hypot(b.x - this.later.x, b.z - this.later.z))[0]; k?.tell(this.later.x, this.later.z); this.later = null; }
     // choose the one thing E does now
-    this.act = null; const back = this.guards.find((k) => k.state !== 'down' && k.state !== 'chase' && !k.sitter && Math.hypot(k.x - p.x, k.z - p.z) < 1.9 && Math.abs(angDiff(k.ry, Math.atan2(p.x - k.x, p.z - k.z))) > 1.75);
-    if (back && (W.inZone(p.x, p.z) || this.wanted > 0)) this.act = ['Choke him out', () => { back.state = 'down'; back.speed = 0; sfx('choke'); this.puff(back.x, back.y + 0.3, back.z, 0.3, 0xcbb890, 4); }];
+    this.act = null; const back = this.guards.find((k) => k.state !== 'down' && k.state !== 'chase' && !k.sitter && !k.spar && Math.hypot(k.x - p.x, k.z - p.z) < 1.9 && Math.abs(angDiff(k.ry, Math.atan2(p.x - k.x, p.z - k.z))) > 1.75);
+    if (back && !this.brandished && (W.inZone(p.x, p.z) || this.wanted > 0 || back.outlaw)) this.act = ['Choke him out', () => { back.drop(this, 'choke'); this.story.felled(back); sfx('choke'); this.puff(back.x, back.y + 0.3, back.z, 0.3, 0xcbb890, 4); }];
     else if (this.wanted <= 0) { this.act = this.story.actions().next().value || null; if (!this.act && ['bay', 'march', 'free'].includes(this.S.stage) && Math.hypot(this.ship.x - p.x, this.ship.z - p.z) < 14 && Math.abs(W.groundAt(p.x, p.z, p.y) - 1.5) < 0.05) this.act = ['Board the Zeevalk', () => this.board()]; }
     if (this.act && tap.has('KeyE')) this.act[1]();
   }
@@ -223,23 +230,27 @@ class Game {
   }
   cam(dt) {
     const c = this.camera, sail = this.mode === 'sail'; if (sail && this.idleLook > 1.6) this.yaw += angDiff(this.yaw, this.ship.h) * (1 - Math.exp(-0.9 * dt));
-    const p = this.player, f = sail ? this.ship : p, up = sail ? 6 : lerp(1.62, 1.05, p.crouch), D = (sail ? (innerHeight > innerWidth ? 44 : 33) : innerHeight > innerWidth ? 5.6 : 4.4) * this.zoom, pt = sail ? this.pitch * 0.8 + 0.1 : this.pitch, s = Math.sin(this.yaw), k = Math.cos(this.yaw), cp = Math.cos(pt), side = sail ? 0 : 0.42;
+    const p = this.player, f = sail ? this.ship : p, up = sail ? 6 : lerp(1.62, 1.05, p.crouch), D = (sail ? (innerHeight > innerWidth ? 44 : 33) : (innerHeight > innerWidth ? 5.6 : 4.4) * (1 + 0.16 * (this.fightCam || 0))) * this.zoom, pt = sail ? this.pitch * 0.8 + 0.1 : this.pitch, s = Math.sin(this.yaw), k = Math.cos(this.yaw), cp = Math.cos(pt), side = sail ? 0 : 0.42 + 0.5 * (this.fightCam || 0);
+    if (!sail) { const e = this.foe_, on = e && p.ready ? 1 : 0; this.fightCam = damp(this.fightCam || 0, on, 3, dt); if (on && this.idleLook > 0.7) /* a little to one side, so that your own back does not hide him */ this.yaw += angDiff(this.yaw, Math.atan2(e.x - p.x, e.z - p.z) + (p.hold?.id === 'pistol' ? 0 : 0.24)) * (1 - Math.exp(-1.7 * dt)); }
     const tx = f.x - k * side, tz = f.z + s * side, ty = (sail ? 0 : p.y) + up; let d = D;
     if (!sail) for (let q = 0.5; q <= D; q += 0.25) { const x = tx - s * cp * q, y = ty + Math.sin(pt) * q, z = tz - k * cp * q; if (y < height(x, z) + 0.25 || W.inRoof(x, y, z) || W.boxes.some((b) => { const dx = x - b.x, dz = z - b.z, C = Math.cos(b.ry), S = Math.sin(b.ry); return Math.abs(dx * C - dz * S) < b.hw + 0.2 && Math.abs(dx * S + dz * C) < b.hd + 0.2 && y > b.y0 && y < b.y1 + 0.2; })) { d = Math.max(0.7, q - 0.35); break; } }
-    this.camD = d < (this.camD ?? D) ? d : damp(this.camD ?? D, d, 5, dt); d = this.camD; const y = ty + Math.sin(pt) * d; c.position.set(tx - s * cp * d, sail ? Math.max(y, 2.2 + this.amp * 0.6) : y, tz - k * cp * d); c.lookAt(tx + s * cp * 6, ty - Math.sin(pt) * 6, tz + k * cp * 6); if (this.storm) c.rotation.z += Math.sin(this.time * 0.9) * 0.035;
+    this.camD = d < (this.camD ?? D) ? d : damp(this.camD ?? D, d, 5, dt); d = this.camD; const y = ty + Math.sin(pt) * d; c.position.set(tx - s * cp * d, sail ? Math.max(y, 2.2 + this.amp * 0.6) : y, tz - k * cp * d); c.lookAt(tx + s * cp * 6, ty - Math.sin(pt) * 6, tz + k * cp * 6); if (this.storm) c.rotation.z += Math.sin(this.time * 0.9) * 0.035; if (this.shake > 0.01) { this.shake = damp(this.shake, 0, 9, dt); c.rotation.x += Math.sin(this.time * 71) * 0.008 * this.shake; c.rotation.z += Math.sin(this.time * 57) * 0.007 * this.shake; }
     p.group.visible = this.mode === 'play' && d > 1.1;
   }
   hud(still) {
     if (this.mode === 'title') return; const o = this.story.objective(); if ($('taskText').textContent !== o.text) $('taskText').textContent = o.text; if ($('taskSub').textContent !== (o.sub || '')) $('taskSub').textContent = o.sub || '';
     const h = this.hour, name = h < 5 ? 'Deep night' : h < 7 ? 'Dawn' : h < 11 ? 'Morning' : h < 14 ? 'Midday' : h < 17.2 ? 'Afternoon' : h < 19.4 ? 'Dusk' : 'Night'; const t = this.storm ? 'Storm' : name; if ($('hour').textContent !== t) $('hour').textContent = t;
-    const seal = this.mode === 'play' ? this.strength : -1; if (this.seal !== seal) { this.seal = seal; $('body').replaceChildren(...(seal < 0 ? [] : [0, 1, 2].map((i) => { const n = document.createElement('i'); if (i >= seal) n.className = 'off'; return n; }))); }
-    const pr = !still && this.act ? (touch ? '' : 'E  ') + this.act[0] : ''; $('prompt').hidden = !pr; if ($('prompt').textContent !== pr) $('prompt').textContent = pr;
+    const sd = still || this.mode === 'sail' ? null : this.story.side(), st = sd ? sd.text : ''; if ($('taskSide').textContent !== st) $('taskSide').textContent = st; const hd = this.player.hold, at = this.mode === 'play' && hd && hd.want ? (hd.id === 'pistol' ? (this.loaded ? `Pistol, ${this.S.shots} shot` : this.S.shots ? 'Pistol, loading' : 'Pistol, empty') : hd.id === 'staff' ? 'Staff' : 'Sword') : ''; if ($('arm').textContent !== at) $('arm').textContent = at;
+    const full = strengthMax(this.S), seal = this.mode === 'play' ? this.strength + full * 10 : -1; if (this.seal !== seal) { this.seal = seal; $('body').replaceChildren(...(seal < 0 ? [] : Array.from({ length: full }, (_, i) => { const n = document.createElement('i'); if (i >= this.strength) n.className = 'off'; return n; }))); }
+    const pr = this.passing ? (touch ? '' : 'E  ') + 'Get up' : !still && this.act ? (touch ? '' : 'E  ') + this.act[0] : ''; $('prompt').hidden = !pr; if ($('prompt').textContent !== pr) $('prompt').textContent = pr;
     if (this.mode === 'sail') { const b = this.ship, w = windShare(b.h, this.wind.to); $('windArrow').style.transform = `rotate(${(this.yaw - this.wind.to) * 57.3}deg)`; $('windText').textContent = w < 0.4 ? 'Against the wind' : w < 0.8 ? 'Close to the wind' : 'Good wind'; $('sailText').textContent = `Sail ${['furled', 'one third', 'two thirds', 'full'][b.sail]}, ${Math.round(Math.abs(b.v * 0.9)) === 1 ? '1 knot' : Math.round(Math.abs(b.v * 0.9)) + ' knots'}`; $('hullText').textContent = `Hull ${Math.max(0, b.hull)} of 10${b.dark ? ', lanterns out' : ''}${b.cool > 0 ? ', reloading' : ''}`; }
     const M = []; let hot = false; if (!still) {
       if (o.at) { const f = this.mode === 'sail' ? this.ship : this.player, d = Math.hypot(o.at[0] - f.x, o.at[1] - f.z); const pos = new V3(o.at[0], Math.max(0, height(o.at[0], o.at[1])) + (this.mode === 'sail' ? 9 : 3.2), o.at[1]); if (d > 5) { M.push({ kind: 'goal', pos }); M.push({ kind: 'goalText', pos, text: `${Math.round(d)} m` }); } }
-      if (this.mode === 'play') for (const k of this.guards) if (k.state !== 'down' && (k.sus > 0.03 || k.state === 'chase') && Math.hypot(k.x - this.player.x, k.z - this.player.z) < 45) { M.push({ kind: 'eye', pos: new V3(k.x, k.y + 2.35, k.z), fill: k.state === 'chase' ? 1 : k.sus, hot: k.state === 'chase' }); if (k.state === 'chase') hot = true; }
+      if (sd?.at) { const d = Math.hypot(sd.at[0] - this.player.x, sd.at[1] - this.player.z), pos = new V3(sd.at[0], Math.max(0, height(sd.at[0], sd.at[1])) + 2.9, sd.at[1]); if (d > 5) { M.push({ kind: 'side', pos }); M.push({ kind: 'sideText', pos, text: `${Math.round(d)} m` }); } }
+      if (this.mode === 'play') for (const k of this.guards) if (k.state === 'chase' && k.ready && !k.spar) { M.push({ kind: 'foe', pos: new V3(k.x, k.y + 2.12, k.z), fill: k.tough / k.foe.tough, hot: !!k.move && k.move.t < k.move.m.hit }); hot = true; } else if (!k.spar && k.state !== 'down' && (k.sus > 0.03 || k.state === 'chase') && Math.hypot(k.x - this.player.x, k.z - this.player.z) < 45) { M.push({ kind: 'eye', pos: new V3(k.x, k.y + 2.35, k.z), fill: k.state === 'chase' ? 1 : k.sus, hot: k.state === 'chase' }); if (k.state === 'chase') hot = true; }
       if (this.mode === 'sail') for (const b of this.patrols) if (b.hull > 0 && (b.sus > 0.03 || b.state === 'chase')) { M.push({ kind: 'eye', pos: new V3(b.x, 9.5, b.z), fill: b.state === 'chase' ? 1 : b.sus, hot: b.state === 'chase' }); if (b.state === 'chase') hot = true; }
     } this.marks = M; const hid = this.mode === 'play' && this.player.crouch > 0.5 && W.inCover(this.player.x, this.player.z); const s = still ? '' : hot ? 'Seen' : ''; $('seen').hidden = !s; $('seen').textContent = s;
+    const wb = $('keys').querySelector('[data-k=Arms]'); if (wb) { const S = this.S; for (const k of ['Arms', 'KeyF', 'KeyR']) $('keys').querySelector(`[data-k=${k}]`).hidden = !S.arms.length || (k !== 'Arms' && !(hd && hd.want)); }
     const c = $('keys').querySelector('[data-k=KeyC]'); if (c) { c.classList.toggle('on', !!this.crouched); c.textContent = hid ? 'Hidden' : 'Crouch'; }
   }
   render() {
@@ -250,6 +261,7 @@ class Game {
   }
 }
 
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(brawl));
 const game = new Game();
 if (/[?&]debug/.test(location.search)) window.game = Object.assign(game, { keys, tap, W });
 self.claude?.hot?.snapshot?.(() => ({ save: game.lastSave || null }));

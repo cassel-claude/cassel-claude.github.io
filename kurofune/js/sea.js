@@ -7,10 +7,12 @@ import { PLAN } from './ships.js';
 
 export function makeWater() {
   const N = GRID.n + 1, map = new THREE.DataTexture(THREE.DataUtils ? Uint16Array.from(heights, (h) => THREE.DataUtils.toHalfFloat(h)) : heights, N, N, THREE.RedFormat, THREE.HalfFloatType); map.minFilter = map.magFilter = THREE.LinearFilter; map.needsUpdate = true;
-  const mat = new THREE.ShaderMaterial({ fog: false, toneMapped: false,
+  const mat = new THREE.ShaderMaterial({ fog: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, // drawn over the sand, so that thin water shows it
     uniforms: { t: { value: 0 }, amp: { value: 1 }, map: { value: map }, sea: { value: TEX.sea }, hor: { value: env.hor }, zen: { value: env.zen }, sun: { value: env.sunDir }, sc: { value: env.sunCol }, power: { value: 1 }, night: { value: 0 }, storm: { value: 0 }, eye: { value: new THREE.Vector3() }, mir: { value: null }, mm: { value: new THREE.Matrix4() }, hasMir: { value: 0 }, ship: { value: new THREE.Vector4() }, shipS: { value: new THREE.Vector3(0, 19, 5.6) }, plan: { value: PLAN }, hullM: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, hullK: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } },
-    vertexShader: `uniform float t,amp;uniform vec3 eye;uniform mat4 mm;varying vec3 w;varying vec4 mu;varying float hh;void main(){vec3 q=position;q.x=eye.x+sign(q.x)*pow(abs(q.x),2.4)*1500.;q.z=eye.z+sign(q.z)*pow(abs(q.z),2.4)*1500.;
-      hh=.28*sin(q.x*.06+t*.9)+.22*sin(q.z*.08-t*1.1+q.x*.03)+.12*sin((q.x+q.z)*.17+t*1.7);mu=mm*vec4(q.x,0.,q.z,1.);q.y=hh*amp;w=q;gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);}`,
+    vertexShader: `uniform float t,amp;uniform sampler2D map;uniform vec3 eye;uniform mat4 mm;varying vec3 w;varying vec4 mu;varying float hh;void main(){vec3 q=position;q.x=eye.x+sign(q.x)*pow(abs(q.x),2.4)*1500.;q.z=eye.z+sign(q.z)*pow(abs(q.z),2.4)*1500.;
+      hh=.28*sin(q.x*.06+t*.9)+.22*sin(q.z*.08-t*1.1+q.x*.03)+.12*sin((q.x+q.z)*.17+t*1.7);
+      vec2 u=(q.xz-vec2(${GRID.x0}.,${GRID.z0}.))/${GRID.size}.;if(u==clamp(u,0.,1.))hh*=mix(.42,1.,smoothstep(-.2,-2.4,textureLod(map,(u*${GRID.n}.+.5)/${N}.,0.).r)); // the swell dies away in the shallows
+      mu=mm*vec4(q.x,0.,q.z,1.);q.y=hh*amp;w=q;gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);}`,
     fragmentShader: `uniform float t,amp,night,storm,power,hasMir;uniform sampler2D map,sea,mir;uniform vec3 hor,zen,sun,sc,eye;uniform vec4 ship;uniform vec3 shipS;uniform sampler2D plan;uniform mat4 hullM[4];uniform vec4 hullK[4];varying vec3 w;varying vec4 mu;varying float hh;${noiseGLSL}
     vec2 rp(vec2 u){return texture2D(sea,u).xy*2.-1.;}
     // hulls keep the sea out: nothing is drawn between a ship's own planks
@@ -33,12 +35,15 @@ export function makeWater() {
       vec3 H=normalize(V+sun);float nh=max(dot(N,H),0.);float gl=pow(nh,mix(900.,220.,smoothstep(0.,400.,dist)))*7.+pow(nh,70.)*.18;c+=sc*power*gl*(1.-storm)*step(0.,sun.y)*(.4+.6*(1.-night*.4));
       // surf, crests and wake
       float f1=texture2D(sea,p*.075+vec2(t*.012,0.)).b,f2=texture2D(sea,p*.19-vec2(0.,t*.02)).b;float lace=f1*.6+f2*.55;
-      float roll=sin(dep*3.3+t*1.15+ns(p*.09)*5.)*.5+.5;float sh=smoothstep(1.45,.05,dep);float foam=sh*smoothstep(.62-.35*sh,1.05-.25*sh,lace+roll*.42*sh)+smoothstep(.2,.02,dep)*.75*(.5+.5*lace);
+      // off: how many metres of water lie between here and dry sand. The tongue of each wave carries a thin bright lip, with torn lace behind it.
+      vec2 px=vec2(3./${GRID.size}.,0.);float slope=length(vec2(texture2D(map,q+px.xy).r-texture2D(map,q-px.xy).r,texture2D(map,q+px.yx).r-texture2D(map,q-px.yx).r))/6.;float off=dep/clamp(slope,.04,.6);
+      float roll=sin(dep*3.3+t*1.15+ns(p*.09)*5.)*.5+.5;float sh=smoothstep(1.45,.05,dep);float wide=.35+1.3*ns(p*.35+vec2(0.,t*.12));float lip=smoothstep(wide,wide*.35,off)*(.35+.65*smoothstep(.3,.62,lace));
+      float foam=max(lip*.85,sh*(.35+.65*roll)*smoothstep(.62-.12*sh,1.02-.12*sh,lace+roll*.24*sh)*.85);
       float cap=smoothstep(.36-.2*storm,.62,hh*amp*.32+(ns(p*.11+t*.1)-.5)*.75)*smoothstep(.45,.85,lace)*(.12+storm*1.)*mid*step(.6,dep);foam=max(foam*inside,cap);
       vec2 o=p-ship.xy;float cs=cos(ship.z),sn=sin(ship.z);float al=o.x*sn+o.y*cs,ac=abs(o.x*cs-o.y*sn);float sp=clamp(abs(ship.w)/8.,0.,1.);
       if(sp>.03&&abs(al)<130.){float bk=max(-al+shipS.y*.44,0.),aft=-al-shipS.y*.42;float hw=shipS.z*.40+bk*.17+(ns(vec2(al*.35,1.))-.5)*.5;float arm=exp(-pow((ac-hw)/(.30+bk*.022),2.))*step(-shipS.y*.5,-al)*exp(-bk*.045);float tr=smoothstep(1.,.25,ac/(shipS.z*.42+max(aft,0.)*.045))*smoothstep(-1.5,1.,aft)*exp(-max(aft,0.)*.035);float hull=smoothstep(1.1,.0,abs(ac-shipS.z*.47))*step(abs(al),shipS.y*.42)*.45;float x=clamp(max(max(arm*1.05,tr*.95),hull)*sp,0.,1.);float br=ns(p*1.7+vec2(0.,t*.6))*.35+lace*.75;foam=max(foam,smoothstep(1.02-x*.78,1.35-x*.62,br+.12)*min(1.,x*2.2));}
       vec3 white=vec3(.78,.82,.82)*(sc*lit*.62+sky*.85+.02);c=mix(c,white,clamp(foam,0.,1.)*.92);
-      gl_FragColor=vec4(c,1.);}` });
+      float film=1.-exp(-dep*5.5);gl_FragColor=vec4(c,mix(1.,clamp(max(film+fr*.5,foam*smoothstep(0.,.25,off)),0.,1.),inside));}` });
   const g = new THREE.PlaneGeometry(2, 2, touch ? 130 : 200, touch ? 130 : 200); g.rotateX(-Math.PI / 2);
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 5; return m;
 }

@@ -20,7 +20,7 @@ test('hearing a word enough times teaches it, once', () => {
   assert.deepEqual(got, ['umi']); assert.deepEqual([...new Learner(JSON.parse(JSON.stringify(l))).known], ['umi']);
 });
 test('every line in the game uses defined words, and every word can be learned', () => {
-  const src = readFileSync(new URL('../js/story.js', import.meta.url), 'utf8'), lines = [...src.matchAll(/'((?:[^'\\\n]|\\.)*\{\w+(?::[^}]+)?\}(?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1]).filter((s) => !s.includes('$'));
+  const src = ['story', 'jobs'].map((f) => readFileSync(new URL(`../js/${f}.js`, import.meta.url), 'utf8')).join('\n'), lines = [...src.matchAll(/'((?:[^'\\\n]|\\.)*\{\w+(?::[^}]+)?\}(?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1]).filter((s) => !s.includes('$'));
   const heard = new Set([...lines, ...Object.values(CHATTER).flat().map((l) => l[0])].flatMap(wordsIn)); LEAVES.forEach((l) => l.words.forEach((w) => { assert.ok(WORDS[w], w); heard.add(w); }));
   assert.ok(lines.length > 40, `found ${lines.length} lines`); assert.deepEqual(Object.keys(WORDS).filter((w) => !heard.has(w)), []);
 });

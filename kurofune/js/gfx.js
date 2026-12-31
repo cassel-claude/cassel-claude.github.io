@@ -39,18 +39,18 @@ vec3 bump(vec3 N,vec3 P,vec2 uv,vec2 n){vec3 a=dFdx(P),b=dFdy(P);vec2 c=dFdx(uv)
 export const cut = { who: null, at: { value: new THREE.Vector4() }, foot: { value: 0 } };
 const cutGLSL = touch ? '' : 'if(cutAt.w>0.&&vViewPosition.z<cutAt.w-.55&&vWp.y>cutFoot+.3){float cr=length((gl_FragCoord.xy-cutAt.xy)*vec2(1.5,1.))/cutAt.z;if(fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>smoothstep(.55,1.05,cr)*1.02+.0)discard;}';
 export function surface(opt = {}) {
-  const { bumpy = 1, uniforms = {}, vertex = '', fragment = '', key = '', decl = '', lights = '', ...rest } = opt;
+  const { bumpy = 1, uniforms = {}, vertex = '', fragment = '', key = '', decl = '', lights = '', cuts = true, ...rest } = opt;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, ...rest });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { sC: { value: TEX.surfC }, sN: { value: TEX.surfN }, cutAt: cut.at, cutFoot: cut.foot }, uniforms);
     s.vertexShader = 'attribute float layer;varying vec2 vT;varying float vL;varying vec3 vWp;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvT=uv;vL=layer;').replace('#include <project_vertex>', `${vertex}\n#include <project_vertex>\nvec4 wq=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq;\n#endif\nvWp=(modelMatrix*wq).xyz;`);
     s.fragmentShader = `uniform highp sampler2DArray sC,sN;varying vec2 vT;varying float vL;varying vec3 vWp;uniform vec4 cutAt;uniform float cutFoot;${decl}${noiseGLSL}${bumpGLSL}\n` + s.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${cutGLSL}vec3 uL=vec3(vT,floor(vL+.5));vec3 tc=texture(sC,uL).rgb,tn=texture(sN,uL).rgb;diffuseColor.rgb*=min(tc*4.1,vec3(3.));diffuseColor.rgb*=.84+.3*ns(vWp.xz*.35+vWp.y*.4);${fragment}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${cuts ? cutGLSL : ''}vec3 uL=vec3(vT,floor(vL+.5));vec3 tc=texture(sC,uL).rgb,tn=texture(sN,uL).rgb;diffuseColor.rgb*=min(tc*4.1,vec3(3.));diffuseColor.rgb*=.84+.3*ns(vWp.xz*.35+vWp.y*.4);${fragment}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=roughness*clamp(tn.b,.25,1.);')
       .replace('#include <normal_fragment_maps>', `normal=bump(normal,-vViewPosition,vT,(tn.xy*2.-1.)*${bumpy.toFixed(2)});`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${lights}`);
   };
-  m.customProgramCacheKey = () => 'surface' + bumpy + key;
+  m.customProgramCacheKey = () => 'surface' + bumpy + key + cuts;
   return m;
 }
 
