@@ -22,7 +22,7 @@ Click or F strikes, the right button or R guards (or aims), 1, 2 and 3 choose a 
 | Sword | The leader of the robbers on the castle road | Harder blows, one man at a time |
 | Pistol | Wreckage on the western beach | One man at any distance, six balls, and everyone hears it |
 
-A drawn weapon spoils the straw hat's disguise. Men who are knocked out are back at their posts by morning. In testing, one watchman was beatable by striking alone, three usually were not without guarding, and a captain never was.
+A drawn weapon spoils the straw hat's disguise. Men who are knocked out are back at their posts by morning. In scripted fights, striking without ever guarding beat one watchman every time, beat three 7 times in 10 with the staff and once in 10 with the sword, and never beat a captain.
 
 ## Side work
 
